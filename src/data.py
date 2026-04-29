@@ -1,0 +1,163 @@
+import pandas as pd
+import numpy as np
+import yaml
+
+from pathlib import Path
+from darts import TimeSeries
+from darts.models import (
+    NaiveSeasonal, ExponentialSmoothing, AutoARIMA,
+    LinearRegressionModel, RandomForestModel,
+)
+
+
+
+
+def load_config(path):
+    with open(path, "r") as f:
+              return yaml.safe_load(f)
+
+
+
+def load_country(country:str, config:dict):
+    """Load a single series."""
+
+    target_data_path = config["paths"]["data"]
+    sheet = config["paths"]["sheet"]
+    date = config["paths"]["date_col"]
+
+    truncate_from = config["truncate_from"]
+
+    target_lbl = config["target"]["label"]
+    freq = config["target"]["frequency"]
+
+    df = (pd.read_excel(target_data_path, sheet_name=sheet, parse_dates=[date])
+            .set_index(date).sort_index())
+    s = df[country].dropna()
+
+    cutoff = truncate_from.get(country)
+
+    if cutoff:
+        s = s[s.index >= cutoff]
+
+    s.index = pd.PeriodIndex(s.index, freq=freq).to_timestamp(how="end").normalize()
+    s.name = target_lbl
+    return s
+
+def apply_transform(series, transform, freq):
+    if transform == 'log_diff':
+        return np.log(series).diff().dropna()
+
+    elif transform == "yoy_pct":
+        periods = 12 if freq == 'M' else 4
+        return series.pct_change(periods).dropna() * 100
+
+    elif transform == 'none':
+        return series
+
+    raise ValueError(f"Unknown transform: {transform}")
+
+
+
+def _prepare_sheet(df, source_freq, target_freq, date_col):
+    """Set date index, normalize to period-start, resample to target_freq."""
+
+    if df is None:
+        return None
+
+    df = df.set_index(date_col).sort_index()
+    df.index = pd.PeriodIndex(df.index, freq = source_freq).to_timestamp(how="start").normalize()
+
+    if source_freq != target_freq:
+
+        if target_freq == 'M':
+            df = df.resample("M").ffill()
+        else:
+            df = df.resample("Q").mean()
+
+    return df
+
+
+
+def load_global_exog(config: dict):
+    """Load global exogenous covariates, normalise to month-end index."""
+    exog_path = config["exog"]["global_exog_path"]
+    date = config["exog"]["date_col"]
+    target_freq = config["target"]["frequency"]
+
+
+    all_freqs = pd.read_excel(exog_path, sheet_name = None, parse_dates = [date])
+    m_df = all_freqs.get("global_M")
+    q_df = all_freqs.get("global_Q")
+
+    m_df = _prepare_sheet(m_df, "M", target_freq=target_freq, date_col=date)
+    q_df = _prepare_sheet(q_df, "Q", target_freq=target_freq, date_col=date)
+
+    dfs = [df for df in [m_df, q_df] if df is not None]
+
+    if not dfs:
+        return None
+
+    return pd.concat(dfs, axis = 1)
+
+
+
+def project_covariate(obs_series, horizon):
+    """
+    Forecast a single exog variable HORIZON months forward via AutoARIMA.
+    Falls back to flat extrapolation if the series is too short.
+    """
+    s = obs_series.dropna()
+    if len(s) < 24:
+        idx = pd.date_range(
+            s.index[-1] + pd.DateOffset(months=1),
+            periods=horizon, freq="MS",
+        )
+        return pd.Series(s.iloc[-1], index=idx, name=s.name)
+
+    ts = TimeSeries.from_series(s, freq="MS")
+    mdl = AutoARIMA()
+    mdl.fit(ts)
+    fc = mdl.predict(horizon)
+    return fc.to_series().rename(s.name)
+
+def build_future_covariates(inflation_series, config):
+    """
+    Build a multivariate future-covariate TimeSeries.
+
+    1. Trim exog to the inflation series time range
+    2. Project each covariate forward via AutoARIMA
+    3. Z-score normalise on the observed window only
+    4. Return a darts TimeSeries spanning [series_start, series_end + horizon]
+    """
+
+    LAGS = config["parameters"]["lags"]
+    exog_raw = load_global_exog(config)
+
+    series_start = inflation_series.index[0]
+    series_end   = inflation_series.index[-1]
+    exog_obs = exog_raw.loc[series_start:series_end].copy()
+    exog_cols = exog_obs.columns
+
+    horizon = config["parameters"]["horizon"]
+
+    projection_length = horizon + LAGS - 1
+
+    projected = {}
+    for col in exog_cols:
+        obs_s = exog_obs[col].dropna()
+        fc_s = project_covariate(obs_s, projection_length)
+        full = pd.concat([obs_s, fc_s])
+        projected[col] = full
+
+    cov_df = pd.DataFrame(projected)
+
+    # Z-score normalise using ONLY the observed window stats
+    for col in exog_cols:
+        mu  = exog_obs[col].mean()
+        std = exog_obs[col].std()
+        if std > 0:
+            cov_df[col] = (cov_df[col] - mu) / std
+        else:
+            cov_df[col] = 0.0
+
+    return TimeSeries.from_dataframe(cov_df, freq="MS")

@@ -1,0 +1,84 @@
+# ************* PROJECT *******************
+project_name: "lac_gdp_forecast"
+
+# ************* FILE PATHS *******************
+#change to your filenames if needed
+paths:
+  data: "data/lac_gdp.xlsx"
+  sheet: "Sheet1"
+  date_col: "date"
+  output_dir: "outputs/"
+  artifacts_dir: "artifacts/params/"
+  diag_dir: "outputs/diagnostics/"
+
+countries: &countries
+  - md_R01
+  - md_R02
+  - md_R07
+  - md_SUR10
+  - md_CEN09
+  - md_CEN10
+  - md_CAR13
+  - ARG
+  - BOL
+  - BRA
+  - CHL
+  - COL
+  - ECU
+  - PRY
+  - PER
+  - URY
+  - CRI
+  - SLV
+  - GTM
+  - HTI
+  - HND
+  - MEX
+  - NIC
+  - PAN
+  - DOM
+  - ATG
+  - BHS
+  - BRB
+  - BLZ
+  - DMA
+  - GRD
+  - GUY
+  - TTO
+
+truncate_from: # to exclude unusuald data e.g. chronic inflation periods
+  ARG: "2003-01-01"
+  BRA: "1995-01-01"
+
+target:
+  label: "gdp"
+  frequency: "Q"
+  transform: "log_diff"
+
+# ************* EXOGENOUS VARIABLES *******************
+exog:
+  global_exog_path: "data/global_exog.xlsx"
+  date_col: "date"
+  country_exog:
+    path: "data/country_exog.xlsx" # separate sheets per country in file, concatenated with "_Q" or "_M" for frequency of variable
+
+# ************* FORECAST CONFIG *******************
+parameters:
+  lags: 8
+  test: 8
+  horizon: 8
+  seed: 0
+
+models:
+  - naive_seasonal
+  - ets
+  - auto_arima
+  - linreg
+  - random_forest
+  - theta
+
+output:
+  html: true
+  excel: true
+  pdf: true
+  save_params: true
