@@ -1,8 +1,8 @@
 import pandas as pd
-
+import numpy as np
 from statsmodels.tsa.arima.model import ARIMA as SMARIMA
 
-from src.data import build_future_covariates
+from src.data import build_future_covariates, reconstruct_levels
 from src.models import build_models, fit_predict
 
 
@@ -28,7 +28,7 @@ def print_sarimax_summary(model, series, future_cov=None):
     print(sm_fit.summary())
     return sm_fit
 
-def ensemble(country, series, leaderboard, config, print_summary=True):
+def ensemble(country, series_raw, series, leaderboard, config, print_summary=True):
     """
     Forecast using full series and best-performing models. Display sarimax summary,
 
@@ -41,15 +41,24 @@ def ensemble(country, series, leaderboard, config, print_summary=True):
         arima-projected exogenous variable forecasts used in forecast
 
     """
+
+    target_lbl = config["target"]["label"]
     horizon = config["parameters"]["horizon"]
+    test = config["parameters"]["test"]
     valid = leaderboard.dropna(subset=["rmse_yoy_pp"]).index.tolist()
+
     fcs = {}
+    annual = {}
+    yoy_df = {}
 
     # Build covariates from FULL series for final forecast
     future_cov_full = build_future_covariates(series, config)
 
+
+    val_models = build_models(valid, config)
+
     for name in valid:
-        m = build_models(valid, config)[name]
+        m = val_models[name]
         model, fc = fit_predict(m, series, horizon, future_cov_full)
 
         if isinstance(fc, Exception):
@@ -64,6 +73,29 @@ def ensemble(country, series, leaderboard, config, print_summary=True):
 
         fcs[name] = fc.to_series()
 
+        if target_lbl == 'gdp_yoy':
+
+            log_gdp = series_raw.copy()
+            log_gdp_tr = log_gdp[:-test]
+
+            anchor_full = float(log_gdp.iloc[-1])
+
+            fc = fcs[name]
+
+            full = reconstruct_levels(anchor_full, fc, log_gdp)
+            yoy = full.pct_change(4) * 100
+            ann = yoy.groupby(yoy.index.year).mean()
+            annual[name] = {
+                2025: ann.get(2025, np.nan),
+                2026: ann.get(2026, np.nan),
+                2027: ann.get(2027, np.nan),
+            }
+            yoy_df[name] = pd.DataFrame(yoy).dropna()["2026-01-01":"2027-12-31"]
+
+    annual_df = pd.DataFrame(annual).T
+    best_model = leaderboard.index[0]
+
+
     ensemble_members = [n for n in valid if n in fcs and n != "naive_seasonal"]
     if ensemble_members:
         fcs["ensemble"] = (pd.concat([fcs[n] for n in ensemble_members], axis=1)
@@ -73,8 +105,11 @@ def ensemble(country, series, leaderboard, config, print_summary=True):
 
     return {
         "country":     country,
+        "yoy": yoy_df,
         "leaderboard": leaderboard,
+        "annual":annual_df,
         "best_model":  best_model,
+        "log_gdp": log_gdp,
         "fcs":         fcs,
         "history":     series,
         "future_cov":  future_cov_full,

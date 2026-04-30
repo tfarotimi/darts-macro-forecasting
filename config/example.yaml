@@ -51,7 +51,7 @@ truncate_from: # to exclude unusuald data e.g. chronic inflation periods
   BRA: "1995-01-01"
 
 target:
-  label: "gdp"
+  label: "gdp_yoy"
   frequency: "Q"
   transform: "log_diff"
 

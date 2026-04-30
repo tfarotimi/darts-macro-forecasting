@@ -57,6 +57,14 @@ def apply_transform(series, transform, freq):
     raise ValueError(f"Unknown transform: {transform}")
 
 
+def reconstruct_levels(anchor_log, fc_series, history_log):
+    """Cumsum forecast log-diffs onto the anchor, exp, splice with history."""
+    fc_log_levels = anchor_log + fc_series.cumsum()
+    full_log = pd.concat([history_log, fc_log_levels])
+    return np.exp(full_log)
+
+
+
 
 def _prepare_sheet(df, source_freq, target_freq, date_col):
     """Set date index, normalize to period-start, resample to target_freq."""
