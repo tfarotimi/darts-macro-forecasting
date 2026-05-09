@@ -23,9 +23,38 @@ def print_sarimax_summary(model, series, future_cov=None):
         series, exog=exog,
         order=(p, d, q),
         seasonal_order=seasonal_order,
-    ).fit()
+    ).fit(disp=False)
 
-    print(sm_fit.summary())
+    def stars(p):
+        return "***" if p < 0.01 else "**" if p < 0.05 else "*" if p < 0.1 else ""
+
+    order_str = f"ARIMA({p},{d},{q})"
+    if any([P, D, Q]):
+        order_str += f"({P},{D},{Q})[{s}]"
+
+    params = sm_fit.params
+    pvals  = sm_fit.pvalues
+
+    arma_rows = [(n, params[n], pvals[n]) for n in params.index
+                if n.startswith(("ar.", "ma."))]
+    exog_rows = [(n, params[n], pvals[n]) for n in params.index
+                if n not in ("const", "sigma2") and not n.startswith(("ar.", "ma."))]
+
+    print(f"\n  order : {order_str}  |  n={int(sm_fit.nobs)}"
+        f"  |  AIC={sm_fit.aic:.1f}  BIC={sm_fit.bic:.1f}")
+    print(f"  LB(Q) p={sm_fit.test_serial_correlation('ljungbox')[0][1][0]:.3f}"
+        f"  |  JB p={sm_fit.test_normality('jarquebera')[0][1]:.3f}")
+
+    if arma_rows:
+        print("  --- AR/MA ---")
+        for n, c, pv in arma_rows:
+            print(f"    {n:<10} {c:+.4f}  {stars(pv)}")
+
+    if exog_rows:
+        print("  --- exog ---")
+        for n, c, pv in exog_rows:
+            print(f"    {n:<14} {c:+.4f}  {stars(pv)}")
+
     return sm_fit
 
 def ensemble(country, series_raw, series, leaderboard, config, print_summary=True):
@@ -73,10 +102,12 @@ def ensemble(country, series_raw, series, leaderboard, config, print_summary=Tru
 
         fcs[name] = fc.to_series()
 
+        log_gdp = None
+        annual_df = None
+
         if target_lbl == 'gdp_yoy':
 
-            log_gdp = series_raw.copy()
-            log_gdp_tr = log_gdp[:-test]
+            log_gdp = np.log(series_raw)
 
             anchor_full = float(log_gdp.iloc[-1])
 
@@ -84,6 +115,7 @@ def ensemble(country, series_raw, series, leaderboard, config, print_summary=Tru
 
             full = reconstruct_levels(anchor_full, fc, log_gdp)
             yoy = full.pct_change(4) * 100
+            history = yoy.copy()
             ann = yoy.groupby(yoy.index.year).mean()
             annual[name] = {
                 2025: ann.get(2025, np.nan),
@@ -92,17 +124,15 @@ def ensemble(country, series_raw, series, leaderboard, config, print_summary=Tru
             }
             yoy_df[name] = pd.DataFrame(yoy).dropna()["2026-01-01":"2027-12-31"]
 
-    annual_df = pd.DataFrame(annual).T
+            annual_df = pd.DataFrame(annual).T
+        elif target_lbl == 'cpi_yoy':
+            history = series.copy()
+
     best_model = leaderboard.index[0]
-
-
     ensemble_members = [n for n in valid if n in fcs and n != "naive_seasonal"]
     if ensemble_members:
         fcs["ensemble"] = (pd.concat([fcs[n] for n in ensemble_members], axis=1)
                              .mean(axis=1))
-
-    best_model = leaderboard.index[0]
-
     return {
         "country":     country,
         "yoy": yoy_df,
@@ -111,6 +141,6 @@ def ensemble(country, series_raw, series, leaderboard, config, print_summary=Tru
         "best_model":  best_model,
         "log_gdp": log_gdp,
         "fcs":         fcs,
-        "history":     series,
+        "history":     history,
         "future_cov":  future_cov_full,
     }

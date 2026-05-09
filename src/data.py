@@ -44,14 +44,14 @@ def load_country(country:str, config:dict):
     return s
 
 def apply_transform(series, transform, freq):
-    if transform == 'log_diff':
-        return np.log(series).diff().dropna()
+    if transform == 'log':
+        return np.log(series)
 
     elif transform == "yoy_pct":
         periods = 12 if freq == 'M' else 4
         return series.pct_change(periods).dropna() * 100
 
-    elif transform == 'none':
+    elif transform == "none":
         return series
 
     raise ValueError(f"Unknown transform: {transform}")
@@ -78,9 +78,9 @@ def _prepare_sheet(df, source_freq, target_freq, date_col):
     if source_freq != target_freq:
 
         if target_freq == 'M':
-            df = df.resample("M").ffill()
+            df = df.resample("MS").ffill()
         else:
-            df = df.resample("Q").mean()
+            df = df.resample("QE").mean()
 
     return df
 
@@ -109,20 +109,21 @@ def load_global_exog(config: dict):
 
 
 
-def project_covariate(obs_series, horizon):
+def project_covariate(obs_series, freq, horizon):
     """
     Forecast a single exog variable HORIZON months forward via AutoARIMA.
     Falls back to flat extrapolation if the series is too short.
     """
     s = obs_series.dropna()
+
     if len(s) < 24:
         idx = pd.date_range(
             s.index[-1] + pd.DateOffset(months=1),
-            periods=horizon, freq="MS",
+            periods=horizon, freq=freq,
         )
         return pd.Series(s.iloc[-1], index=idx, name=s.name)
 
-    ts = TimeSeries.from_series(s, freq="MS")
+    ts = TimeSeries.from_series(s, freq=freq)
     mdl = AutoARIMA()
     mdl.fit(ts)
     fc = mdl.predict(horizon)
@@ -147,13 +148,14 @@ def build_future_covariates(inflation_series, config):
     exog_cols = exog_obs.columns
 
     horizon = config["parameters"]["horizon"]
+    freq = config["target"]["frequency"]
 
     projection_length = horizon + LAGS - 1
 
     projected = {}
     for col in exog_cols:
         obs_s = exog_obs[col].dropna()
-        fc_s = project_covariate(obs_s, projection_length)
+        fc_s = project_covariate(obs_s, freq, projection_length)
         full = pd.concat([obs_s, fc_s])
         projected[col] = full
 
@@ -168,4 +170,4 @@ def build_future_covariates(inflation_series, config):
         else:
             cov_df[col] = 0.0
 
-    return TimeSeries.from_dataframe(cov_df, freq="MS")
+    return TimeSeries.from_dataframe(cov_df, freq=freq)

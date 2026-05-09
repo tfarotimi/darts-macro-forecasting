@@ -17,6 +17,7 @@ def evaluate_models(models, inputs, config):
     comparison = {}
 
 
+
     for name, m in build_models(models, config).items():
         _, fc = fit_predict(m, train, config["parameters"]["horizon"], future_cov_train)
 
@@ -27,9 +28,6 @@ def evaluate_models(models, inputs, config):
 
         #test using yoy_pct for gdp
 
-        if target_lbl == "gdp_yoy":
-            anchor_train = train.iloc[-1]
-            test = (np.exp(series).pct_change(4) * 100)[-config["parameters"]["test"]:]
 
         test_ts = TimeSeries.from_series(test)
 

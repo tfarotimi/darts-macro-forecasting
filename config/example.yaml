@@ -53,7 +53,7 @@ truncate_from: # to exclude unusuald data e.g. chronic inflation periods
 target:
   label: "gdp_yoy"
   frequency: "Q"
-  transform: "log_diff"
+  transform: "log"
 
 # ************* EXOGENOUS VARIABLES *******************
 exog:
