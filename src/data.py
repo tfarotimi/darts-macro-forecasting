@@ -39,7 +39,8 @@ def load_country(country:str, config:dict):
     if cutoff:
         s = s[s.index >= cutoff]
 
-    s.index = pd.PeriodIndex(s.index, freq=freq).to_timestamp(how="end").normalize()
+    how = "start" if freq == "M" else "end"
+    s.index = pd.PeriodIndex(s.index, freq=freq).to_timestamp(how=how).normalize()
     s.name = target_lbl
     return s
 
@@ -73,7 +74,9 @@ def _prepare_sheet(df, source_freq, target_freq, date_col):
         return None
 
     df = df.set_index(date_col).sort_index()
-    df.index = pd.PeriodIndex(df.index, freq = source_freq).to_timestamp(how="start").normalize()
+
+    how = "start" if target_freq == "M" else "end"
+    df.index = pd.PeriodIndex(df.index, freq = source_freq).to_timestamp(how=how).normalize()
 
     if source_freq != target_freq:
 
@@ -100,6 +103,7 @@ def load_global_exog(config: dict):
     m_df = _prepare_sheet(m_df, "M", target_freq=target_freq, date_col=date)
     q_df = _prepare_sheet(q_df, "Q", target_freq=target_freq, date_col=date)
 
+
     dfs = [df for df in [m_df, q_df] if df is not None]
 
     if not dfs:
@@ -107,6 +111,26 @@ def load_global_exog(config: dict):
 
     return pd.concat(dfs, axis = 1)
 
+def load_country_exog(country, config):
+    """Load country-specific exogenous covariates, normalise to month-end index."""
+    exog_path = config["exog"]["country_exog_path"]
+    date = config["exog"]["date_col"]
+    target_freq = config["target"]["frequency"]
+
+    allfreqs  = pd.read_excel(exog_path, sheet_name=None, parse_dates=[date])
+
+    m_df = allfreqs.get(f"{country}_M")
+    q_df = allfreqs.get(f"{country}_Q")
+    m_df = _prepare_sheet(m_df, "M", target_freq=target_freq, date_col=date)
+    q_df = _prepare_sheet(q_df, "Q", target_freq=target_freq,
+                            date_col=date)
+
+    dfs = [df for df in [m_df, q_df] if df is not None]
+
+    if not dfs:
+        return None
+
+    return pd.concat(dfs, axis=1)
 
 
 def project_covariate(obs_series, freq, horizon):
@@ -129,7 +153,7 @@ def project_covariate(obs_series, freq, horizon):
     fc = mdl.predict(horizon)
     return fc.to_series().rename(s.name)
 
-def build_future_covariates(inflation_series, config):
+def build_future_covariates(country, series, config):
     """
     Build a multivariate future-covariate TimeSeries.
 
@@ -140,10 +164,14 @@ def build_future_covariates(inflation_series, config):
     """
 
     LAGS = config["parameters"]["lags"]
-    exog_raw = load_global_exog(config)
+    g_exog_raw = load_global_exog(config)
+    c_exog_raw = load_country_exog(country, config)
 
-    series_start = inflation_series.index[0]
-    series_end   = inflation_series.index[-1]
+    # Combine global and country-specific exogenous variables
+    exog_raw = pd.concat([g_exog_raw, c_exog_raw], axis=1)
+
+    series_start = series.index[0]
+    series_end   = series.index[-1]
     exog_obs = exog_raw.loc[series_start:series_end].copy()
     exog_cols = exog_obs.columns
 
@@ -159,7 +187,7 @@ def build_future_covariates(inflation_series, config):
         full = pd.concat([obs_s, fc_s])
         projected[col] = full
 
-    cov_df = pd.DataFrame(projected)
+    cov_df = pd.DataFrame(projected).dropna()
 
     # Z-score normalise using ONLY the observed window stats
     for col in exog_cols:
@@ -170,4 +198,6 @@ def build_future_covariates(inflation_series, config):
         else:
             cov_df[col] = 0.0
 
-    return TimeSeries.from_dataframe(cov_df, freq=freq)
+    future_cov = TimeSeries.from_dataframe(cov_df, freq=freq)
+
+    return future_cov

@@ -8,7 +8,7 @@ paths:
   sheet: "Sheet1"
   date_col: "date"
   output_dir: "outputs/"
-  artifacts_dir: "artifacts/params/"
+  artifacts_dir: "artifacts/params/gdp/"
   diag_dir: "outputs/diagnostics/"
 
 countries: &countries
@@ -59,8 +59,7 @@ target:
 exog:
   global_exog_path: "data/global_exog.xlsx"
   date_col: "date"
-  country_exog:
-    path: "data/country_exog.xlsx" # separate sheets per country in file, concatenated with "_Q" or "_M" for frequency of variable
+  country_exog_path: "data/countries_exog.xlsx" # separate sheets per country in file, concatenated with "_Q" or "_M" for frequency of variable
 
 # ************* FORECAST CONFIG *******************
 parameters:

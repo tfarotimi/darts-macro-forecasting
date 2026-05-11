@@ -23,7 +23,7 @@ def print_sarimax_summary(model, series, future_cov=None):
         series, exog=exog,
         order=(p, d, q),
         seasonal_order=seasonal_order,
-    ).fit(disp=False)
+    ).fit()
 
     def stars(p):
         return "***" if p < 0.01 else "**" if p < 0.05 else "*" if p < 0.1 else ""
@@ -81,7 +81,7 @@ def ensemble(country, series_raw, series, leaderboard, config, print_summary=Tru
     yoy_df = {}
 
     # Build covariates from FULL series for final forecast
-    future_cov_full = build_future_covariates(series, config)
+    future_cov_full = build_future_covariates(country, series, config)
 
 
     val_models = build_models(valid, config)
