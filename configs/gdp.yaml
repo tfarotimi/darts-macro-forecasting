@@ -12,39 +12,41 @@ paths:
   diag_dir: "outputs/diagnostics/"
 
 countries: &countries
-  - md_R01
-  - md_R02
-  - md_R07
-  - md_SUR10
-  - md_CEN09
-  - md_CEN10
-  - md_CAR13
-  - ARG
-  - BOL
-  - BRA
-  - CHL
-  - COL
-  - ECU
-  - PRY
-  - PER
-  - URY
-  - CRI
-  - SLV
-  - GTM
-  - HTI
-  - HND
-  - MEX
-  - NIC
-  - PAN
-  - DOM
-  - ATG
-  - BHS
-  - BRB
-  - BLZ
-  - DMA
-  - GRD
-  - GUY
-  - TTO
+  - ARG_SA
+  - bra_sa2
+  # - md_R01
+  # - md_R02
+  # - md_R07
+  # - md_SUR10
+  # - md_CEN09
+  # - md_CEN10
+  # - md_CAR13
+  # - ARG
+  # - BOL
+  # - BRA
+  # - CHL
+  # - COL
+  # - ECU
+  # - PRY
+  # - PER
+  # - URY
+  # - CRI
+  # - SLV
+  # - GTM
+  # - HTI
+  # - HND
+  # - MEX
+  # - NIC
+  # - PAN
+  # - DOM
+  # - ATG
+  # - BHS
+  # - BRB
+  # - BLZ
+  # - DMA
+  # - GRD
+  # - GUY
+  # - TTO
 
 truncate_from: # to exclude unusuald data e.g. chronic inflation periods
   ARG: "2003-01-01"

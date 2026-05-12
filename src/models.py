@@ -46,10 +46,11 @@ def fit_predict(model, train_series, horizon, future_cov=None, debug=False):
     try:
         ts = TimeSeries.from_series(train_series, freq=freq)
         if future_cov is not None and model.supports_future_covariates:
-            print("fitting with covariates...")
+            print(f"fitting {model} with covariates...")
             model.fit(ts, future_covariates=future_cov)
             fc = model.predict(horizon, future_covariates=future_cov)
         else:
+            print(f"fitting {model} without covariates...")
             model.fit(ts)
             fc = model.predict(horizon)
         return model, fc
