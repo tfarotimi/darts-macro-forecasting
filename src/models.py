@@ -7,6 +7,8 @@ from darts.models import (
     NaiveSeasonal, ExponentialSmoothing, AutoARIMA,
     LinearRegressionModel, RandomForestModel, Theta
 )
+from darts.utils.utils import SeasonalityMode
+
 
 def build_models(model_names, config):
     """Model suite. NaiveSeasonal is benchmark-only (excluded from ensemble)."""
@@ -21,7 +23,7 @@ def build_models(model_names, config):
         "naive_seasonal": NaiveSeasonal(K=seasonal_k),
         "ets":            ExponentialSmoothing(),
         "auto_arima":     AutoARIMA(),
-        "theta":          Theta(),
+        "theta":          Theta(season_mode=SeasonalityMode.ADDITIVE),
         "linreg":         LinearRegressionModel(
                               lags=lags,
                               lags_future_covariates=fc_lags,
@@ -46,11 +48,9 @@ def fit_predict(model, train_series, horizon, future_cov=None, debug=False):
     try:
         ts = TimeSeries.from_series(train_series, freq=freq)
         if future_cov is not None and model.supports_future_covariates:
-            print(f"fitting {model} with covariates...")
             model.fit(ts, future_covariates=future_cov)
             fc = model.predict(horizon, future_covariates=future_cov)
         else:
-            print(f"fitting {model} without covariates...")
             model.fit(ts)
             fc = model.predict(horizon)
         return model, fc

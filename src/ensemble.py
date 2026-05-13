@@ -57,7 +57,7 @@ def print_sarimax_summary(model, series, future_cov=None):
 
     return sm_fit
 
-def ensemble(country, series_raw, series, leaderboard, config, print_summary=True):
+def ensemble(country, series_raw, series, leaderboard, config, kept_cols, print_summary=True):
     """
     Forecast using full series and best-performing models. Display sarimax summary,
 
@@ -81,7 +81,7 @@ def ensemble(country, series_raw, series, leaderboard, config, print_summary=Tru
     yoy_df = {}
 
     # Build covariates from FULL series for final forecast
-    future_cov_full = build_future_covariates(country, series, config)
+    future_cov_full = build_future_covariates(country, series, config, kept_cols=kept_cols)
 
 
     val_models = build_models(valid, config)

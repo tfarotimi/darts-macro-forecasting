@@ -4,6 +4,7 @@ import pandas as pd
 from darts import TimeSeries
 
 from src.models import build_models, fit_predict
+from src.output import reconstruct_levels
 
 def evaluate_models(models, inputs, config):
 
@@ -11,6 +12,11 @@ def evaluate_models(models, inputs, config):
     train = inputs["train"]
     test = inputs["test"]
     future_cov_train = inputs["future_cov_train"]
+    series_raw = inputs["series_raw"]
+
+    raw_yoy = series_raw.pct_change(4).dropna() * 100
+    raw_yoy_test = raw_yoy[raw_yoy.index.isin(test.index)]
+    print("raw_yoy_test", raw_yoy_test)
 
     target_lbl = config["target"]["label"]
 
@@ -27,11 +33,24 @@ def evaluate_models(models, inputs, config):
             continue
 
         #test using yoy_pct for gdp
+        if target_lbl == 'gdp_yoy':
 
+            log_gdp = np.log(series_raw)
+            log_gdp_train = log_gdp[log_gdp.index.isin(train.index)]
 
-        test_ts = TimeSeries.from_series(test)
+            anchor_train = float(log_gdp_train.iloc[-1])
+            print(f"--- {name} ---")
+            lvls = reconstruct_levels(anchor_train, fc.to_series(), log_gdp_train)
+            yoy = lvls.pct_change(4) * 100
 
-        diff = (fc - test_ts).values()
+            yoy_fc = yoy[yoy.index.isin(test.index)]
+            fc = yoy_fc.copy()
+            test_ts = raw_yoy_test
+
+        else:
+            test_ts = TimeSeries.from_series(test)
+
+        diff = (fc - test_ts)
 
         comparison[name] = {
             "rmse_yoy_pp": float(np.sqrt((diff ** 2).mean())),

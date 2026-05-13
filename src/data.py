@@ -8,6 +8,7 @@ from darts.models import (
     NaiveSeasonal, ExponentialSmoothing, AutoARIMA,
     LinearRegressionModel, RandomForestModel,
 )
+from statsmodels.stats.outliers_influence import variance_inflation_factor
 
 
 
@@ -87,6 +88,11 @@ def _prepare_sheet(df, source_freq, target_freq, date_col):
 
     return df
 
+#def fetch exog_data
+#return
+
+#def prune_exog
+#return
 
 
 def load_global_exog(config: dict):
@@ -132,6 +138,24 @@ def load_country_exog(country, config):
 
     return pd.concat(dfs, axis=1)
 
+def prune_vif(df, threshold = 5.0):
+    """Iteratively drop the highest-VIF column until all VIF < threshold."""
+    cols = list(df.dropna().columns)
+    while True:
+        clean = df[cols].dropna()
+        if len(cols) <= 1:
+            break
+        vifs = [variance_inflation_factor(clean.values, i) for i in range(len(cols))]
+        max_vif = max(vifs)
+        if max_vif < threshold:
+            break
+        drop = cols[vifs.index(max_vif)]
+        print(f"    [VIF] dropping {drop} (VIF={max_vif:.1f})")
+        cols.remove(drop)
+    print(f"    [VIF] remainder: {cols}")
+    return df[cols]
+
+
 
 def project_covariate(obs_series, freq, horizon):
     """
@@ -153,7 +177,7 @@ def project_covariate(obs_series, freq, horizon):
     fc = mdl.predict(horizon)
     return fc.to_series().rename(s.name)
 
-def build_future_covariates(country, series, config):
+def build_future_covariates(country, series, config, kept_cols = None):
     """
     Build a multivariate future-covariate TimeSeries.
 
@@ -173,6 +197,12 @@ def build_future_covariates(country, series, config):
     series_start = series.index[0]
     series_end   = series.index[-1]
     exog_obs = exog_raw.loc[series_start:series_end].copy()
+
+    if kept_cols is not None:
+        exog_obs = exog_obs[kept_cols]
+    else:
+        exog_obs = prune_vif(exog_obs, threshold=5.0)   # remove multicollinearity causing exog vars
+
     exog_cols = exog_obs.columns
 
     horizon = config["parameters"]["horizon"]
@@ -199,5 +229,6 @@ def build_future_covariates(country, series, config):
             cov_df[col] = 0.0
 
     future_cov = TimeSeries.from_dataframe(cov_df, freq=freq)
-
+    print("covariate columns")
+    print(cov_df.columns)
     return future_cov

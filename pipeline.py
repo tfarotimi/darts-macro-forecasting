@@ -1,11 +1,11 @@
+print("importing libraries and modules...")
 from src.data import load_config, load_country, apply_transform, build_future_covariates
-from src.models import Path, build_models, fit_predict
+from src.models import Path
 from src.evaluation import evaluate_models
 from src.ensemble import ensemble
-from src.output import plot_country_diagnostic
+from src.output import plot_country_diagnostic, display_results
 
 import argparse
-import numpy as np
 from datetime import datetime
 
 
@@ -44,6 +44,7 @@ def run_country(country, config):
 
     # Build future exogenous values from train
     future_cov_train = build_future_covariates(country, train, config)
+    kept_cols = future_cov_train.components
 
     # Adjust train and test series to match the start of exogenous variables
     effective_start = future_cov_train.start_time()
@@ -56,6 +57,7 @@ def run_country(country, config):
     #Feed inputs into dictionary and evaluate models
 
     eval_inputs = {}
+    eval_inputs["series_raw"] = series_raw
     eval_inputs["series"] = series
     eval_inputs["train"] = train
     eval_inputs["test"] = test
@@ -64,20 +66,22 @@ def run_country(country, config):
     leaderboard = evaluate_models(model_names, eval_inputs, config)
 
 
-    results = ensemble(country, series_raw, series, leaderboard, config, print_summary=True)
+    results = ensemble(country, series_raw, series, leaderboard, config, kept_cols = kept_cols, print_summary=True)
 
     return results
 
 if __name__ == "__main__":
+    # create argument parser to allow user to pass in config path from cmd line (e.g. "python pipeline.py --config configs//gdp.yaml")
     parser = argparse.ArgumentParser(description="Run forecasting pipeline for all countries")
     parser.add_argument("--config", required=True, help="Path to config file")
 
+    #read config path from argument and load config file
     args = parser.parse_args()
 
     print("***** LOADING CONFIG FILE *****")
     config = load_config(args.config)
 
-    #create new folder for each run using run time, and save diagnostic files
+    #create new folder for diagnostics imgs each run
     run_id = datetime.now().strftime("%Y-%m-%d_%H%M")
 
     output_dir = Path(config["paths"].get("diag_dir", "diagnostics"))/ run_id
@@ -86,23 +90,29 @@ if __name__ == "__main__":
 
     results = {}
     plots = {}
+
+    #call run country method for each country, display results in cmd line, plot diagnostics and save to the diagnostics folder.
+    #if any of the above fails, print the error and try the next country
     for c in config['countries']:
         print(f"\n ===== Running {c} =====")
         try:
             results[c] = run_country(c, config)
             r = results[c]
-            best = r['best_model']
-            print(r['annual'].loc[best])
-            print(f"  leaderboard:\n{r['leaderboard'].round(3).to_string()}")
 
-            plots[c] = plot_country_diagnostic(config['target']['label'],
-        r["country"], r["history"], r["fcs"], r["best_model"], r["log_gdp"],
-        ensemble_key="ensemble", history_months=36,
-        html_path=f"{output_dir}/{c}.html", png_path=f"{output_dir}/{c}.png",
-        )
+            display_results(r)
 
-
-
+            plots[c] = plot_country_diagnostic(
+                config['target']['label'],
+                r["country"],
+                r["history"],
+                r["fcs"],
+                r["best_model"],
+                r["log_gdp"],
+                ensemble_key="ensemble",
+                history_months=36,
+                html_path=f"{output_dir}/{c}.html",
+                png_path=f"{output_dir}/{c}.png",
+                )
 
         except Exception as e:
             import traceback; traceback.print_exc()

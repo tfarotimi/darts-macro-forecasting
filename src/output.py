@@ -1,11 +1,45 @@
 import pandas as pd
 import numpy as np
+import pdb
+from pprint import pprint
 
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from src.data import reconstruct_levels
 
+def display_results(r):
+    summary_rows = []
+    for model_name, row in r['annual'].iterrows():
+        summary_rows.append({
+            'country': r['country'],
+            'model':   model_name,
+            'rmse_yoy_pp_test': r['leaderboard']['rmse_yoy_pp'].get(model_name, np.nan),
+            '2025': round(row[2025], 2),
+            '2026': round(row[2026], 2),
+            '2027': round(row[2027], 2),
+        })
+    summary_df = pd.DataFrame(summary_rows)
+
+    metric_rows = []
+    for name, row in r['leaderboard'].iterrows():
+        metric_rows.append({
+            'country': r['country'],
+            'model':   name,
+            'rmse_yoy_pp': row['rmse_yoy_pp'],
+            'mae_yoy_pp':  row['mae_yoy_pp'],
+        })
+    metric_df = pd.DataFrame(metric_rows)
+
+    print("\n")
+    header = f"FORECASTED YOY AVERAGES FOR {r['country'].upper()}"
+    print(header.center(50, "="))
+    print(summary_df.to_string(index=False))
+
+    print("\n")
+    header = f"MODEL EVALUATION RESULTS FOR {r['country'].upper()}"
+    print(header.center(50, "="))
+    print(metric_df.to_string(index=False))
 
 def plot_country_diagnostic(target_lbl,
     country, history, fcs, best_model, log_gdp=None,
