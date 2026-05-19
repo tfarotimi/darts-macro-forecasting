@@ -44,13 +44,15 @@ def evaluate_models(models, inputs, config):
             yoy = lvls.pct_change(4) * 100
 
             yoy_fc = yoy[yoy.index.isin(test.index)]
-            fc = yoy_fc.copy()
-            test_ts = raw_yoy_test
+            fc_vals = yoy_fc.values
+            test_vals = raw_yoy_test.values
 
         else:
-            test_ts = TimeSeries.from_series(test)
+            test_ts = test if isinstance(test, TimeSeries) else TimeSeries.from_series(test)
+            fc_vals = fc.slice_intersect(test_ts).values().flatten()
+            test_vals = test_ts.slice_intersect(fc).values().flatten()
 
-        diff = (fc - test_ts)
+        diff = fc_vals - test_vals
 
         comparison[name] = {
             "rmse_yoy_pp": float(np.sqrt((diff ** 2).mean())),

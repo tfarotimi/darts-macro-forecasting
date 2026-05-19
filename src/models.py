@@ -22,7 +22,7 @@ def build_models(model_names, config):
     registry = {
         "naive_seasonal": NaiveSeasonal(K=seasonal_k),
         "ets":            ExponentialSmoothing(),
-        "auto_arima":     AutoARIMA(),
+        "auto_arima":     AutoARIMA(max_p=3, max_q=3, max_order=5, maxiter=200),
         "theta":          Theta(season_mode=SeasonalityMode.ADDITIVE),
         "linreg":         LinearRegressionModel(
                               lags=lags,
