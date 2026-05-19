@@ -74,6 +74,7 @@ def _prepare_sheet(df, source_freq, target_freq, date_col):
     if df is None:
         return None
 
+
     df = df.set_index(date_col).sort_index()
 
     how = "start" if target_freq == "M" else "end"
@@ -82,7 +83,10 @@ def _prepare_sheet(df, source_freq, target_freq, date_col):
     if source_freq != target_freq:
 
         if target_freq == 'M':
-            df = df.resample("MS").ffill()
+            if source_freq == 'D':
+                df = df.resample("MS").mean()
+            else:
+                df = df.resample("MS").ffill()
         else:
             df = df.resample("QE").mean()
 
@@ -97,7 +101,7 @@ def _prepare_sheet(df, source_freq, target_freq, date_col):
 
 def load_global_exog(config: dict):
     """Load global exogenous covariates, normalise to month-end index."""
-    exog_path = config["exog"]["global_exog_path"]
+    exog_path = config["exog"]["exog_data_path"]
     date = config["exog"]["date_col"]
     target_freq = config["target"]["frequency"]
 
@@ -105,12 +109,14 @@ def load_global_exog(config: dict):
     all_freqs = pd.read_excel(exog_path, sheet_name = None, parse_dates = [date])
     m_df = all_freqs.get("global_M")
     q_df = all_freqs.get("global_Q")
+    d_df = all_freqs.get("global_D")
 
     m_df = _prepare_sheet(m_df, "M", target_freq=target_freq, date_col=date)
     q_df = _prepare_sheet(q_df, "Q", target_freq=target_freq, date_col=date)
+    d_df = _prepare_sheet(d_df, "D", target_freq=target_freq, date_col=date)
 
 
-    dfs = [df for df in [m_df, q_df] if df is not None]
+    dfs = [df for df in [m_df, q_df, d_df] if df is not None]
 
     if not dfs:
         return None
@@ -119,7 +125,7 @@ def load_global_exog(config: dict):
 
 def load_country_exog(country, config):
     """Load country-specific exogenous covariates, normalise to month-end index."""
-    exog_path = config["exog"]["country_exog_path"]
+    exog_path = config["exog"]["exog_data_path"]
     date = config["exog"]["date_col"]
     target_freq = config["target"]["frequency"]
 
@@ -127,11 +133,17 @@ def load_country_exog(country, config):
 
     m_df = allfreqs.get(f"{country}_M")
     q_df = allfreqs.get(f"{country}_Q")
+    d_df = allfreqs.get(f"{country}_D")
+
+
     m_df = _prepare_sheet(m_df, "M", target_freq=target_freq, date_col=date)
     q_df = _prepare_sheet(q_df, "Q", target_freq=target_freq,
                             date_col=date)
 
-    dfs = [df for df in [m_df, q_df] if df is not None]
+    d_df = _prepare_sheet(d_df, "D", target_freq=target_freq,
+                            date_col=date)
+
+    dfs = [df for df in [m_df, q_df, d_df] if df is not None]
 
     if not dfs:
         return None
@@ -186,7 +198,7 @@ def build_future_covariates(country, series, config, kept_cols = None):
     3. Z-score normalise on the observed window only
     4. Return a darts TimeSeries spanning [series_start, series_end + horizon]
     """
-
+    print("building future cov")
     LAGS = config["parameters"]["lags"]
     g_exog_raw = load_global_exog(config)
     c_exog_raw = load_country_exog(country, config)
@@ -197,6 +209,7 @@ def build_future_covariates(country, series, config, kept_cols = None):
     series_start = series.index[0]
     series_end   = series.index[-1]
     exog_obs = exog_raw.loc[series_start:series_end].copy()
+
 
     if kept_cols is not None:
         exog_obs = exog_obs[kept_cols]
@@ -218,7 +231,6 @@ def build_future_covariates(country, series, config, kept_cols = None):
         projected[col] = full
 
     cov_df = pd.DataFrame(projected).dropna()
-
     # Z-score normalise using ONLY the observed window stats
     for col in exog_cols:
         mu  = exog_obs[col].mean()
@@ -229,6 +241,7 @@ def build_future_covariates(country, series, config, kept_cols = None):
             cov_df[col] = 0.0
 
     future_cov = TimeSeries.from_dataframe(cov_df, freq=freq)
-    print("covariate columns")
-    print(cov_df.columns)
+
+
+
     return future_cov

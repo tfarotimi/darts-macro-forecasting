@@ -103,7 +103,7 @@ if __name__ == "__main__":
             results[c] = run_country(c, config)
             r = results[c]
 
-            display_results(r)
+            display_results(r, config)
 
             plots[c] = plot_country_diagnostic(
                 config['target']['label'],

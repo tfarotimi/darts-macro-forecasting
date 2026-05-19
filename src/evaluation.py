@@ -16,7 +16,6 @@ def evaluate_models(models, inputs, config):
 
     raw_yoy = series_raw.pct_change(4).dropna() * 100
     raw_yoy_test = raw_yoy[raw_yoy.index.isin(test.index)]
-    print("raw_yoy_test", raw_yoy_test)
 
     target_lbl = config["target"]["label"]
 

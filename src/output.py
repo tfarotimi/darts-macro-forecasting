@@ -8,18 +8,39 @@ from plotly.subplots import make_subplots
 
 from src.data import reconstruct_levels
 
-def display_results(r):
-    summary_rows = []
-    for model_name, row in r['annual'].iterrows():
-        summary_rows.append({
-            'country': r['country'],
-            'model':   model_name,
-            'rmse_yoy_pp_test': r['leaderboard']['rmse_yoy_pp'].get(model_name, np.nan),
-            '2025': round(row[2025], 2),
-            '2026': round(row[2026], 2),
-            '2027': round(row[2027], 2),
-        })
-    summary_df = pd.DataFrame(summary_rows)
+def display_cpi_results(r):
+
+    return 1
+
+def display_results(r, config):
+    if config["target"]["label"] == 'gdp':
+        summary_rows = []
+        for model_name, row in r['annual'].iterrows():
+            summary_rows.append({
+                'country': r['country'],
+                'model':   model_name,
+                'rmse_yoy_pp_test': r['leaderboard']['rmse_yoy_pp'].get(model_name, np.nan),
+                '2025': round(row[2025], 2),
+                '2026': round(row[2026], 2),
+                '2027': round(row[2027], 2),
+            })
+        summary_df = pd.DataFrame(summary_rows)
+
+        print("\n")
+        header = f"FORECASTED YOY AVERAGES FOR {r['country'].upper()}"
+        print(header.center(50, "="))
+        print(summary_df.to_string(index=False))
+
+    else:
+        print("\n")
+        header = f"BEST FORECAST: {r['best_model']} for {r['country'].upper()}"
+        print(header.center(50, "="))
+        print(r["fcs"][r['best_model']].to_string(index=False))
+
+        print("\n")
+        header = f"ENSEMBLE FORECAST for {r['country'].upper()}"
+        print(header.center(50, "="))
+        print(r["fcs"]['ensemble'].to_string(index=False))
 
     metric_rows = []
     for name, row in r['leaderboard'].iterrows():
@@ -31,10 +52,7 @@ def display_results(r):
         })
     metric_df = pd.DataFrame(metric_rows)
 
-    print("\n")
-    header = f"FORECASTED YOY AVERAGES FOR {r['country'].upper()}"
-    print(header.center(50, "="))
-    print(summary_df.to_string(index=False))
+
 
     print("\n")
     header = f"MODEL EVALUATION RESULTS FOR {r['country'].upper()}"
