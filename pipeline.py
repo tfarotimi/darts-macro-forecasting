@@ -2,7 +2,7 @@ print("importing libraries and modules...")
 from src.data import load_config, load_country, apply_transform, build_future_covariates
 from src.models import Path
 from src.evaluation import evaluate_models
-from src.ensemble import ensemble
+from src.ensemble import ensemble, select_exog
 from src.output import plot_country_diagnostic, display_results
 
 import argparse
@@ -42,9 +42,13 @@ def run_country(country, config):
 
     train, test = series[:-n_test], series[-n_test:]
 
-    # Build future exogenous values from train
+    # Build future exogenous values from train (VIF pruning happens here)
     future_cov_train = build_future_covariates(country, train, config)
-    kept_cols = future_cov_train.components
+
+    # Significance-prune: drop exog that don't predict the target in-sample
+    kept_cols = select_exog(train, future_cov_train)
+    if list(kept_cols) != list(future_cov_train.components):
+        future_cov_train = build_future_covariates(country, train, config, kept_cols=kept_cols)
 
     # Adjust train and test series to match the start of exogenous variables
     effective_start = future_cov_train.start_time()

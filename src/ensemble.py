@@ -6,6 +6,48 @@ from src.data import build_future_covariates, reconstruct_levels
 from src.models import build_models, fit_predict
 
 
+def select_exog(train_series, future_cov, alpha=0.10):
+    """
+    Drop exogenous variables whose ARIMA p-value > alpha.
+
+    Fits a cheap ARIMA(2,0,1) on the training window to get p-values for each
+    exog column.  Since VIF pruning already removed collinearity, one-pass
+    elimination is valid: variables are approximately orthogonal, so dropping
+    several at once doesn't distort the remaining p-values meaningfully.
+
+    Returns the list of column names that survive (falls back to all columns if
+    the fit fails or everything would be dropped).
+    """
+    all_cols = list(future_cov.components)
+    if not all_cols:
+        return all_cols
+
+    # Align exog to training index
+    try:
+        exog = future_cov.to_dataframe().reindex(train_series.index)
+    except Exception:
+        return all_cols
+
+    target = train_series.to_series() if hasattr(train_series, "to_series") else train_series
+
+    try:
+        sm_fit = SMARIMA(target, exog=exog, order=(2, 0, 1)).fit(disp=False)
+    except Exception as e:
+        print(f"  [pval] screening fit failed ({e}), keeping all columns")
+        return all_cols
+
+    pvals = sm_fit.pvalues
+    dropped = [c for c in all_cols if c in pvals.index and pvals[c] > alpha]
+    kept   = [c for c in all_cols if c not in dropped]
+
+    for c in dropped:
+        print(f"  [pval] dropping {c} (p={pvals[c]:.3f})")
+    if dropped:
+        print(f"  [pval] remainder: {kept or '(none)'}")
+
+    return kept if kept else all_cols  # never drop everything
+
+
 def print_sarimax_summary(model, series, future_cov=None):
     """Refit AutoARIMA order with statsmodels for a full summary table."""
 
