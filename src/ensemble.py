@@ -1,3 +1,4 @@
+import warnings
 import pandas as pd
 import numpy as np
 from statsmodels.tsa.arima.model import ARIMA as SMARIMA
@@ -22,16 +23,22 @@ def select_exog(train_series, future_cov, alpha=0.10):
     if not all_cols:
         return all_cols
 
-    # Align exog to training index
+    # Slice exog to the training window
     try:
-        exog = future_cov.to_dataframe().reindex(train_series.index)
+        fc_df = future_cov.to_dataframe()
+        exog = fc_df.loc[train_series.index[0]:train_series.index[-1]]
+        if exog.isnull().any().any():
+            exog = exog.dropna()
     except Exception:
         return all_cols
 
     target = train_series.to_series() if hasattr(train_series, "to_series") else train_series
+    target = target.loc[exog.index]
 
     try:
-        sm_fit = SMARIMA(target, exog=exog, order=(2, 0, 1)).fit(disp=False)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            sm_fit = SMARIMA(target, exog=exog, order=(2, 0, 1)).fit()
     except Exception as e:
         print(f"  [pval] screening fit failed ({e}), keeping all columns")
         return all_cols
@@ -171,7 +178,13 @@ def ensemble(country, series_raw, series, leaderboard, config, kept_cols, print_
             history = series.copy()
 
     best_model = leaderboard.index[0]
-    ensemble_members = [n for n in valid if n in fcs and n != "naive_seasonal"]
+    naive_rmse = leaderboard["rmse_yoy_pp"].get("naive_seasonal", np.inf)
+    ensemble_members = [
+        n for n in valid
+        if n in fcs
+        and n != "naive_seasonal"
+        and leaderboard["rmse_yoy_pp"].get(n, np.inf) < naive_rmse
+    ]
     if ensemble_members:
         fcs["ensemble"] = (pd.concat([fcs[n] for n in ensemble_members], axis=1)
                              .mean(axis=1))
