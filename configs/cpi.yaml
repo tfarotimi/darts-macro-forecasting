@@ -12,39 +12,39 @@ paths:
   diag_dir: "outputs/diagnostics/cpi/"
 
 countries: &countries
-  # - md_R01
-  # - md_R02
-  # - md_R07
-  # - md_SUR10
-  # - md_CEN09
-  # - md_CEN10
-  # - md_CAR13
+  - md_R01
+  - md_R02
+  - md_R07
+  - md_SUR10
+  - md_CEN09
+  - md_CEN10
+  - md_CAR13
   - ARG
   - BOL
   - BRA
-  # - CHL
-  # - COL
-  # - ECU
-  # - PRY
-  # - PER
-  # - URY
-  # - CRI
-  # - SLV
-  # - GTM
-  # - HTI
-  # - HND
-  # - MEX
-  # - NIC
-  # - PAN
-  # - DOM
-  # - ATG
-  # - BHS
-  # - BRB
-  # - BLZ
-  # - DMA
-  # - GRD
-  # - GUY
-  # - TTO
+  - CHL
+  - COL
+  - ECU
+  - PRY
+  - PER
+  - URY
+  - CRI
+  - SLV
+  - GTM
+  - HTI
+  - HND
+  - MEX
+  - NIC
+  - PAN
+  - DOM
+  - ATG
+  - BHS
+  - BRB
+  - BLZ
+  - DMA
+  - GRD
+  - GUY
+  - TTO
 
 truncate_from: # to exclude unusuald data e.g. chronic inflation periods
   ARG: "2004-01-01"
@@ -54,6 +54,29 @@ target:
   label: "cpi_yoy"
   frequency: "M"
   transform: "none"
+
+# Central-bank inflation target — drawn as a dashed green line on each chart
+# and used in the executive summary's "vs target" column.
+# Omit a country (or set null) where there is no formal target.
+country_target:
+  BRA: 3.0
+  CHL: 3.0
+  COL: 3.0
+  PER: 2.0
+  MEX: 3.0
+  URY: 4.5
+  PRY: 4.0
+  GTM: 4.0
+  HND: 4.0
+  DOM: 4.0
+  CRI: 3.0
+  JAM: 5.0
+  NIC: 7.0   # managed crawl, approximate
+  TTO: 3.0
+  GUY: 5.0
+  # ARG, BOL, VEN, HTI, SUR — no formal target (omit)
+  # ECU, PAN, SLV — dollarized (tracks ~2% US inflation, omitted)
+  # ATG, BHS, BRB, BLZ, DMA, GRD, KNA, VCT, LCA — USD/EUR pegs, ~2%
 
 # ************* EXOGENOUS VARIABLES *******************
 exog:

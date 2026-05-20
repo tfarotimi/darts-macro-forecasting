@@ -13,7 +13,7 @@ def display_cpi_results(r):
     return 1
 
 def display_results(r, config):
-    if config["target"]["label"] == 'gdp':
+    if config["target"]["label"] == 'gdp_yoy' and r.get('annual') is not None:
         summary_rows = []
         for model_name, row in r['annual'].iterrows():
             summary_rows.append({
@@ -37,10 +37,13 @@ def display_results(r, config):
         print(header.center(50, "="))
         print(r["fcs"][r['best_model']].to_string(index=False))
 
-        print("\n")
-        header = f"ENSEMBLE FORECAST for {r['country'].upper()}"
-        print(header.center(50, "="))
-        print(r["fcs"]['ensemble'].to_string(index=False))
+        if 'ensemble' in r["fcs"]:
+            print("\n")
+            header = f"ENSEMBLE FORECAST for {r['country'].upper()}"
+            print(header.center(50, "="))
+            print(r["fcs"]['ensemble'].to_string(index=False))
+        else:
+            print(f"\n  (no ensemble — no model beat naive_seasonal)")
 
     metric_rows = []
     for name, row in r['leaderboard'].iterrows():
@@ -93,7 +96,10 @@ def plot_country_diagnostic(target_lbl,
         # so it stays a pure benchmark and doesn't dilute the ensemble.
 
         best_lvl, best_qoq_fc, best_yoy = reconstruct_all(fcs[best_model])
-        ens_lvl,  ens_qoq_fc,  ens_yoy  = reconstruct_all(fcs[ensemble_key])
+        if ensemble_key in fcs:
+            _, _, ens_yoy = reconstruct_all(fcs[ensemble_key])
+        else:
+            ens_yoy = None
 
         hist = hist_yoy.copy()
 

@@ -2,9 +2,41 @@ import warnings
 import pandas as pd
 import numpy as np
 from statsmodels.tsa.arima.model import ARIMA as SMARIMA
+from statsmodels.stats.diagnostic import het_arch
 
 from src.data import build_future_covariates, reconstruct_levels
 from src.models import build_models, fit_predict
+
+
+def extract_rf_importances(rf_model, future_cov_cols):
+    """
+    Return {variable_name: aggregated_importance} from a fitted Darts
+    RandomForestModel.  Sums importance across all lag features of each variable.
+    """
+    sk = getattr(rf_model.model, "model", None) or getattr(rf_model, "model", None)
+    if sk is None or not hasattr(sk, "feature_importances_"):
+        return {}
+
+    fi = sk.feature_importances_
+    feature_names = getattr(rf_model, "lagged_feature_names_", None)
+    if feature_names is None or len(feature_names) != len(fi):
+        return {}
+
+    grouped = {"target_lags": 0.0}
+    for col in future_cov_cols:
+        grouped[col] = 0.0
+
+    for name, imp in zip(feature_names, fi):
+        matched = False
+        for col in future_cov_cols:
+            if col in name:
+                grouped[col] += float(imp)
+                matched = True
+                break
+        if not matched:
+            grouped["target_lags"] += float(imp)
+
+    return {k: v for k, v in grouped.items() if v > 0}
 
 
 def select_exog(train_series, future_cov, alpha=0.10):
@@ -55,18 +87,19 @@ def select_exog(train_series, future_cov, alpha=0.10):
     return kept if kept else all_cols  # never drop everything
 
 
-def print_sarimax_summary(model, series, future_cov=None):
-    """Refit AutoARIMA order with statsmodels for a full summary table."""
-
+def sarimax_diagnostics(model, series, future_cov=None, verbose=True):
+    """
+    Refit AutoARIMA order with statsmodels, print summary, and return a
+    structured dict of coefficients and residual diagnostics for downstream
+    reporting (HTML / Excel).
+    """
     fitted = model.model.model_
     p, q, P, Q, s, d, D = fitted["arma"]
     seasonal_order = (P, D, Q, s) if s > 1 else (0, 0, 0, 0)
 
     exog = None
     if future_cov is not None:
-        # Convert darts TimeSeries to DataFrame, then align to series index
         exog = future_cov.to_dataframe().loc[series.index]
-
 
     sm_fit = SMARIMA(
         series, exog=exog,
@@ -74,8 +107,8 @@ def print_sarimax_summary(model, series, future_cov=None):
         seasonal_order=seasonal_order,
     ).fit()
 
-    def stars(p):
-        return "***" if p < 0.01 else "**" if p < 0.05 else "*" if p < 0.1 else ""
+    def stars(pv):
+        return "***" if pv < 0.01 else "**" if pv < 0.05 else "*" if pv < 0.1 else ""
 
     order_str = f"ARIMA({p},{d},{q})"
     if any([P, D, Q]):
@@ -84,29 +117,50 @@ def print_sarimax_summary(model, series, future_cov=None):
     params = sm_fit.params
     pvals  = sm_fit.pvalues
 
-    arma_rows = [(n, params[n], pvals[n]) for n in params.index
-                if n.startswith(("ar.", "ma."))]
-    exog_rows = [(n, params[n], pvals[n]) for n in params.index
-                if n not in ("const", "sigma2") and not n.startswith(("ar.", "ma."))]
+    arma_rows = [(n, float(params[n]), float(pvals[n])) for n in params.index
+                 if n.startswith(("ar.", "ma."))]
+    exog_rows = [(n, float(params[n]), float(pvals[n])) for n in params.index
+                 if n not in ("const", "sigma2") and not n.startswith(("ar.", "ma."))]
 
-    print(f"\n  order : {order_str}  |  n={int(sm_fit.nobs)}"
-        f"  |  AIC={sm_fit.aic:.1f}  BIC={sm_fit.bic:.1f}")
-    print(f"  LB(Q) p={sm_fit.test_serial_correlation('ljungbox')[0][1][0]:.3f}"
-        f"  |  JB p={sm_fit.test_normality('jarquebera')[0][1]:.3f}")
+    # Residual diagnostics
+    lb_p = float(sm_fit.test_serial_correlation("ljungbox")[0][1][0])
+    jb_p = float(sm_fit.test_normality("jarquebera")[0][1])
+    try:
+        arch_p = float(het_arch(sm_fit.resid.dropna(), nlags=12)[1])
+    except Exception:
+        arch_p = float("nan")
 
-    if arma_rows:
-        print("  --- AR/MA ---")
-        for n, c, pv in arma_rows:
-            print(f"    {n:<10} {c:+.4f}  {stars(pv)}")
+    diagnostics = {
+        "order":        order_str,
+        "n":            int(sm_fit.nobs),
+        "aic":          float(sm_fit.aic),
+        "bic":          float(sm_fit.bic),
+        "converged":    bool(sm_fit.mle_retvals.get("converged", False))
+                        if hasattr(sm_fit, "mle_retvals") else None,
+        "lb_pvalue":    lb_p,
+        "jb_pvalue":    jb_p,
+        "arch_pvalue":  arch_p,
+        "arma_coefs":   arma_rows,
+        "exog_coefs":   exog_rows,
+    }
 
-    if exog_rows:
-        print("  --- exog ---")
-        for n, c, pv in exog_rows:
-            print(f"    {n:<14} {c:+.4f}  {stars(pv)}")
+    if verbose:
+        print(f"\n  order : {order_str}  |  n={int(sm_fit.nobs)}"
+              f"  |  AIC={sm_fit.aic:.1f}  BIC={sm_fit.bic:.1f}")
+        print(f"  LB(Q) p={lb_p:.3f}  |  JB p={jb_p:.3f}  |  ARCH-LM p={arch_p:.3f}")
+        if arma_rows:
+            print("  --- AR/MA ---")
+            for n, c, pv in arma_rows:
+                print(f"    {n:<10} {c:+.4f}  {stars(pv)}")
+        if exog_rows:
+            print("  --- exog ---")
+            for n, c, pv in exog_rows:
+                print(f"    {n:<14} {c:+.4f}  {stars(pv)}")
 
-    return sm_fit
+    return diagnostics
 
-def ensemble(country, series_raw, series, leaderboard, config, kept_cols, print_summary=True):
+def ensemble(country, series_raw, series, leaderboard, config,
+             arima_cols, ml_cols, test_residuals=None, print_summary=True):
     """
     Forecast using full series and best-performing models. Display sarimax summary,
 
@@ -123,31 +177,49 @@ def ensemble(country, series_raw, series, leaderboard, config, kept_cols, print_
     target_lbl = config["target"]["label"]
     horizon = config["parameters"]["horizon"]
     test = config["parameters"]["test"]
-    valid = leaderboard.dropna(subset=["rmse_yoy_pp"]).index.tolist()
+    # Exclude meta-rows: "ensemble" is derived from the others, not a fittable model
+    valid = [n for n in leaderboard.dropna(subset=["rmse_yoy_pp"]).index.tolist()
+             if n != "ensemble"]
 
     fcs = {}
     annual = {}
     yoy_df = {}
+    sarimax_diag = None
+    rf_importances = {}
 
-    # Build covariates from FULL series for final forecast
-    future_cov_full = build_future_covariates(country, series, config, kept_cols=kept_cols)
+    # Build both covariate sets from FULL series for final forecast
+    cov_ml_full    = build_future_covariates(country, series, config, kept_cols=ml_cols)
+    if list(arima_cols) != list(ml_cols):
+        cov_arima_full = build_future_covariates(country, series, config, kept_cols=arima_cols)
+    else:
+        cov_arima_full = cov_ml_full
 
+    def cov_for(name):
+        return cov_arima_full if name == "auto_arima" else cov_ml_full
 
     val_models = build_models(valid, config)
 
     for name in valid:
         m = val_models[name]
-        model, fc = fit_predict(m, series, horizon, future_cov_full)
+        model, fc = fit_predict(m, series, horizon, cov_for(name))
 
         if isinstance(fc, Exception):
             continue
 
-        if name == "auto_arima" and print_summary:
-            print(f"\n  --- SARIMAX summary for {country} ---")
+        if name == "auto_arima":
+            if print_summary:
+                print(f"\n  --- SARIMAX summary for {country} ---")
             try:
-                print_sarimax_summary(model, series, future_cov_full)
+                sarimax_diag = sarimax_diagnostics(model, series, cov_arima_full,
+                                                   verbose=print_summary)
             except Exception as e:
                 print(f"  [summary failed: {e}]")
+
+        if name == "random_forest":
+            try:
+                rf_importances = extract_rf_importances(model, list(ml_cols))
+            except Exception as e:
+                print(f"  [rf importance failed: {e}]")
 
         fcs[name] = fc.to_series()
 
@@ -177,7 +249,11 @@ def ensemble(country, series_raw, series, leaderboard, config, kept_cols, print_
         elif target_lbl == 'cpi_yoy':
             history = series.copy()
 
-    best_model = leaderboard.index[0]
+    # Best individual model (ensemble is a meta-row, can't be refit on full series)
+    best_model = next(
+        (m for m in leaderboard.index if m not in ("ensemble", "naive_seasonal")),
+        leaderboard.index[0],
+    )
     naive_rmse = leaderboard["rmse_yoy_pp"].get("naive_seasonal", np.inf)
     ensemble_members = [
         n for n in valid
@@ -194,8 +270,13 @@ def ensemble(country, series_raw, series, leaderboard, config, kept_cols, print_
         "leaderboard": leaderboard,
         "annual":annual_df,
         "best_model":  best_model,
+        "ensemble_members": ensemble_members,
         "log_gdp": log_gdp,
         "fcs":         fcs,
         "history":     history,
-        "future_cov":  future_cov_full,
+        "future_cov":  cov_ml_full,
+        "future_cov_arima": cov_arima_full,
+        "sarimax":     sarimax_diag,
+        "rf_importances": rf_importances,
+        "test_residuals": test_residuals or {},
     }

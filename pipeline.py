@@ -3,7 +3,8 @@ from src.data import load_config, load_country, apply_transform, build_future_co
 from src.models import Path
 from src.evaluation import evaluate_models
 from src.ensemble import ensemble, select_exog
-from src.output import plot_country_diagnostic, display_results
+from src.output import display_results
+from src.report import build_html_report, build_excel_dump
 
 import argparse
 from datetime import datetime
@@ -42,35 +43,38 @@ def run_country(country, config):
 
     train, test = series[:-n_test], series[-n_test:]
 
-    # Build future exogenous values from train (VIF pruning happens here)
-    future_cov_train = build_future_covariates(country, train, config)
+    # Build two covariate sets:
+    #   - cov_ml:    VIF-only, wider set for tree/linear models that select features internally
+    #   - cov_arima: VIF + significance-pruned, parsimonious set for ARIMA to help MLE convergence
+    cov_ml_train = build_future_covariates(country, train, config)
+    ml_cols = list(cov_ml_train.components)
 
-    # Significance-prune: drop exog that don't predict the target in-sample
-    kept_cols = select_exog(train, future_cov_train)
-    if list(kept_cols) != list(future_cov_train.components):
-        future_cov_train = build_future_covariates(country, train, config, kept_cols=kept_cols)
+    arima_cols = select_exog(train, cov_ml_train)
+    if list(arima_cols) != ml_cols:
+        cov_arima_train = build_future_covariates(country, train, config, kept_cols=arima_cols)
+    else:
+        cov_arima_train = cov_ml_train
 
-    # Adjust train and test series to match the start of exogenous variables
-    effective_start = future_cov_train.start_time()
-
+    # Trim series to the more restrictive (ML) covariate start so all models share the same window
+    effective_start = cov_ml_train.start_time()
     series = series[series.index >= effective_start]
-    train = train[train.index >= effective_start]
-    test = test[test.index >= effective_start]
+    train  = train[train.index >= effective_start]
+    test   = test[test.index >= effective_start]
 
+    eval_inputs = {
+        "series_raw":       series_raw,
+        "series":           series,
+        "train":            train,
+        "test":             test,
+        "future_cov_arima": cov_arima_train,
+        "future_cov_ml":    cov_ml_train,
+    }
 
-    #Feed inputs into dictionary and evaluate models
+    leaderboard, test_residuals = evaluate_models(model_names, eval_inputs, config)
 
-    eval_inputs = {}
-    eval_inputs["series_raw"] = series_raw
-    eval_inputs["series"] = series
-    eval_inputs["train"] = train
-    eval_inputs["test"] = test
-    eval_inputs["future_cov_train"] = future_cov_train
-
-    leaderboard = evaluate_models(model_names, eval_inputs, config)
-
-
-    results = ensemble(country, series_raw, series, leaderboard, config, kept_cols = kept_cols, print_summary=True)
+    results = ensemble(country, series_raw, series, leaderboard, config,
+                       arima_cols=arima_cols, ml_cols=ml_cols,
+                       test_residuals=test_residuals, print_summary=True)
 
     return results
 
@@ -93,31 +97,30 @@ if __name__ == "__main__":
 
 
     results = {}
-    plots = {}
 
-    #call run country method for each country, display results in cmd line, plot diagnostics and save to the diagnostics folder.
-    #if any of the above fails, print the error and try the next country
+    # Run all countries, print console summaries.  Charts/diagnostics are
+    # rendered into the consolidated report.html below — no per-country files.
     for c in config['countries']:
         print(f"\n ===== Running {c} =====")
         try:
             results[c] = run_country(c, config)
-            r = results[c]
-
-            display_results(r, config)
-
-            plots[c] = plot_country_diagnostic(
-                config['target']['label'],
-                r["country"],
-                r["history"],
-                r["fcs"],
-                r["best_model"],
-                r["log_gdp"],
-                ensemble_key="ensemble",
-                history_months=36,
-                html_path=f"{output_dir}/{c}.html",
-                png_path=f"{output_dir}/{c}.png",
-                )
-
+            display_results(results[c], config)
         except Exception as e:
             import traceback; traceback.print_exc()
             results[c] = None
+
+    # Consolidated deliverables across all countries
+    report_path = output_dir / "report.html"
+    excel_path  = output_dir / "forecasts.xlsx"
+    try:
+        build_html_report(results, config, report_path)
+        print(f"\nHTML report written to {report_path}")
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        print(f"  [report failed: {e}]")
+    try:
+        build_excel_dump(results, config, excel_path)
+        print(f"Excel data dump written to {excel_path}")
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        print(f"  [excel failed: {e}]")

@@ -12,41 +12,32 @@ paths:
   diag_dir: "outputs/diagnostics/"
 
 countries: &countries
-  - ARG_SA
-  - bra_sa2
-  # - md_R01
-  # - md_R02
-  # - md_R07
-  # - md_SUR10
-  # - md_CEN09
-  # - md_CEN10
-  # - md_CAR13
-  # - ARG
-  # - BOL
-  # - BRA
-  # - CHL
-  # - COL
-  # - ECU
-  # - PRY
-  # - PER
-  # - URY
-  # - CRI
-  # - SLV
-  # - GTM
-  # - HTI
-  # - HND
-  # - MEX
-  # - NIC
-  # - PAN
-  # - DOM
-  # - ATG
-  # - BHS
-  # - BRB
-  # - BLZ
-  # - DMA
-  # - GRD
-  # - GUY
-  # - TTO
+  - ARG
+  - BOL
+  - BRA
+  - CHL
+  - COL
+  - ECU
+  - PRY
+  - PER
+  - URY
+  - CRI
+  - SLV
+  - GTM
+  - HTI
+  - HND
+  - MEX
+  - NIC
+  - PAN
+  - DOM
+  - ATG
+  - BHS
+  - BRB
+  - BLZ
+  - DMA
+  - GRD
+  - GUY
+  - TTO
 
 truncate_from: # to exclude unusuald data e.g. chronic inflation periods
   ARG: "2003-01-01"
@@ -56,6 +47,39 @@ target:
   label: "gdp_yoy"
   frequency: "Q"
   transform: "log"
+
+# Potential / trend GDP growth (% YoY) — drawn as a dashed green reference line
+# on each chart and used in the executive summary's "vs potential" column.
+# Rough IMF / World Bank estimates; refine per country as needed.
+country_target:
+  ARG: 2.0
+  BOL: 3.0
+  BRA: 2.0
+  CHL: 2.0
+  COL: 3.0
+  ECU: 2.0
+  PRY: 3.5
+  PER: 3.0
+  URY: 2.5
+  CRI: 3.5
+  SLV: 2.0
+  GTM: 3.5
+  HTI: 1.5
+  HND: 3.5
+  MEX: 2.0
+  NIC: 3.5
+  PAN: 4.0
+  DOM: 4.5
+  JAM: 1.5
+  TTO: 2.0
+  GUY: 7.0   # boosted by oil
+  # Smaller Caribbean economies — rough trend ~2%
+  ATG: 2.5
+  BHS: 1.5
+  BRB: 1.5
+  BLZ: 2.5
+  DMA: 1.5
+  GRD: 2.5
 
 # ************* EXOGENOUS VARIABLES *******************
 exog:
