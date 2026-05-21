@@ -55,6 +55,12 @@ target:
   frequency: "M"
   transform: "none"
 
+# Which forecast to feature in narrative, executive summary, and KPI cards.
+# "best": lowest test-set RMSE individual model.
+# "ensemble": equal-weighted average of models that beat naive_seasonal —
+# more robust but slightly higher RMSE.  Falls back to "best" when no ensemble.
+headline_model: "best"
+
 # Central-bank inflation target — drawn as a dashed green line on each chart
 # and used in the executive summary's "vs target" column.
 # Omit a country (or set null) where there is no formal target.

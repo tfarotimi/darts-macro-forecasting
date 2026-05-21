@@ -73,6 +73,7 @@ def _prepare_sheet(df, source_freq, target_freq, date_col):
 
     if df is None:
         return None
+    print(df.index[0])
 
 
     df = df.set_index(date_col).sort_index()
@@ -151,17 +152,32 @@ def load_country_exog(country, config):
     return pd.concat(dfs, axis=1)
 
 def prune_vif(df, threshold = 5.0):
-    """Iteratively drop the highest-VIF column until all VIF < threshold."""
+    """
+    Iteratively drop the highest-VIF column until all VIF < threshold.
+    Regime dummies (regime_*) are exempt — they're deterministic policy
+    interventions, not statistical features, so collinearity with macro
+    variables during their active period is structural rather than redundant.
+    """
     cols = list(df.dropna().columns)
+    protected = {c for c in cols if str(c).startswith("regime_")}
     while True:
         clean = df[cols].dropna()
-        if len(cols) <= 1:
+        non_protected = [c for c in cols if c not in protected]
+        if len(non_protected) <= 1:
             break
         vifs = [variance_inflation_factor(clean.values, i) for i in range(len(cols))]
-        max_vif = max(vifs)
-        if max_vif < threshold:
+        # Only consider non-protected columns for dropping
+        max_vif = -1
+        drop_idx = None
+        for i, c in enumerate(cols):
+            if c in protected:
+                continue
+            if vifs[i] > max_vif:
+                max_vif = vifs[i]
+                drop_idx = i
+        if drop_idx is None or max_vif < threshold:
             break
-        drop = cols[vifs.index(max_vif)]
+        drop = cols[drop_idx]
         print(f"    [VIF] dropping {drop} (VIF={max_vif:.1f})")
         cols.remove(drop)
     print(f"    [VIF] remainder: {cols}")
@@ -169,12 +185,41 @@ def prune_vif(df, threshold = 5.0):
 
 
 
+def _is_regime_dummy(name, series):
+    """Regime dummies are named regime_* and have values in {0, 1}."""
+    if not str(name).startswith("regime_"):
+        return False
+    vals = pd.Series(series).dropna().unique()
+    return set(vals.tolist()).issubset({0, 1, 0.0, 1.0})
+
+
+def build_regime_dummies(country, dates, config):
+    """Generate step-function regime dummy columns based on the config."""
+    regimes = (config.get("regimes") or {}).get(country, [])
+    if not regimes:
+        return pd.DataFrame(index=dates)
+    df = pd.DataFrame(index=dates)
+    for r in regimes:
+        start = pd.Timestamp(r["start"])
+        df[f"regime_{r['name']}"] = (df.index >= start).astype(int)
+    return df
+
+
 def project_covariate(obs_series, freq, horizon):
     """
     Forecast a single exog variable HORIZON months forward via AutoARIMA.
-    Falls back to flat extrapolation if the series is too short.
+    Falls back to flat extrapolation if the series is too short, and to
+    a step-function extension (last value carries forward) for regime dummies.
     """
     s = obs_series.dropna()
+
+    # Regime dummies are deterministic step functions — no ARIMA needed.
+    if _is_regime_dummy(s.name, s):
+        idx = pd.date_range(
+            s.index[-1] + pd.DateOffset(months=1),
+            periods=horizon, freq=freq,
+        )
+        return pd.Series(s.iloc[-1], index=idx, name=s.name)
 
     if len(s) < 24:
         idx = pd.date_range(
@@ -198,7 +243,8 @@ def build_future_covariates(country, series, config, kept_cols = None):
     3. Z-score normalise on the observed window only
     4. Return a darts TimeSeries spanning [series_start, series_end + horizon]
     """
-    print("building future cov")
+
+
     LAGS = config["parameters"]["lags"]
     g_exog_raw = load_global_exog(config)
     c_exog_raw = load_country_exog(country, config)
@@ -210,6 +256,13 @@ def build_future_covariates(country, series, config, kept_cols = None):
     series_end   = series.index[-1]
     exog_obs = exog_raw.loc[series_start:series_end].copy()
 
+    # Append regime dummies (step functions) if configured for this country.
+    # They flow through VIF + significance pruning like any other exog.
+    regime_df = build_regime_dummies(country, exog_obs.index, config)
+    if not regime_df.empty:
+        exog_obs = pd.concat([exog_obs, regime_df], axis=1)
+
+    print("all cols", list(exog_obs.columns))
 
     if kept_cols is not None:
         exog_obs = exog_obs[kept_cols]
@@ -217,6 +270,7 @@ def build_future_covariates(country, series, config, kept_cols = None):
         exog_obs = prune_vif(exog_obs, threshold=5.0)   # remove multicollinearity causing exog vars
 
     exog_cols = exog_obs.columns
+    print("exog_cols", list(exog_cols))
 
     horizon = config["parameters"]["horizon"]
     freq = config["target"]["frequency"]
@@ -231,8 +285,13 @@ def build_future_covariates(country, series, config, kept_cols = None):
         projected[col] = full
 
     cov_df = pd.DataFrame(projected).dropna()
-    # Z-score normalise using ONLY the observed window stats
+
+    # Z-score normalise using ONLY the observed window stats.
+    # Skip regime dummies — they should stay as {0,1} indicators so their
+    # coefficient is directly interpretable as "regime effect on target."
     for col in exog_cols:
+        if _is_regime_dummy(col, exog_obs[col]):
+            continue
         mu  = exog_obs[col].mean()
         std = exog_obs[col].std()
         if std > 0:
@@ -241,7 +300,5 @@ def build_future_covariates(country, series, config, kept_cols = None):
             cov_df[col] = 0.0
 
     future_cov = TimeSeries.from_dataframe(cov_df, freq=freq)
-
-
 
     return future_cov

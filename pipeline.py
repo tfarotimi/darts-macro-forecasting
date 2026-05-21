@@ -22,7 +22,6 @@ def run_country(country, config):
     8. Return results
 
     """
-
     # Unpack required parameters from config
     model_names = config["models"]
     n_test = config["parameters"]["test"]
@@ -43,13 +42,13 @@ def run_country(country, config):
 
     train, test = series[:-n_test], series[-n_test:]
 
-    # Build two covariate sets:
-    #   - cov_ml:    VIF-only, wider set for tree/linear models that select features internally
-    #   - cov_arima: VIF + significance-pruned, parsimonious set for ARIMA to help MLE convergence
+
     cov_ml_train = build_future_covariates(country, train, config)
     ml_cols = list(cov_ml_train.components)
 
     arima_cols = select_exog(train, cov_ml_train)
+    print(arima_cols)
+    # arima_cols = ml_cols
     if list(arima_cols) != ml_cols:
         cov_arima_train = build_future_covariates(country, train, config, kept_cols=arima_cols)
     else:

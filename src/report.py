@@ -30,11 +30,34 @@ VARIABLE_DESCRIPTIONS = {
     "tot":           "Country-specific: terms of trade",
     "act_eco_bra":   "Brazil economic activity index (regional spillover)",
     "itcrm":         "Multilateral real exchange rate",
+    # Regime dummies — step functions added via configs/*.yaml regimes block
+    "regime_milei":  "Regime dummy: 1 from Dec 2023 onwards (Milei administration)",
+    "regime_covid":  "Regime dummy: 1 from Mar 2020 onwards (COVID disruption)",
+    "regime_macri":  "Regime dummy: 1 from Dec 2015 onwards (Macri liberalization)",
 }
 
 
 def _describe(var):
     return VARIABLE_DESCRIPTIONS.get(var, "")
+
+
+def _display_fcs(r):
+    """
+    Return the forecast dict to *show* the user (narrative, value table, CI).
+    For GDP runs we want the reconstructed YoY series (in %), not the raw
+    qoq log-diffs the model emits.  Falls back to r['fcs'] for CPI.
+    """
+    yoy = r.get("fcs_yoy")
+    if yoy:  # GDP run with reconstructed YoY available
+        return yoy
+    return r.get("fcs", {})
+
+
+def _headline_name(r, headline_pref):
+    """Forecast to feature as the headline ("best" individual or "ensemble")."""
+    if headline_pref == "ensemble" and "ensemble" in r.get("fcs", {}):
+        return "ensemble"
+    return r["best_model"]
 
 
 # ------------------------------------------------------------------ formatters
@@ -195,15 +218,15 @@ def _driver_consensus_html(r):
     )
 
 
-def _narrative_html(r, target_lbl):
+def _narrative_html(r, target_lbl, headline_pref="best"):
     """One-paragraph auto-generated summary of the forecast and its drivers."""
-    best = r["best_model"]
-    best_fc = r["fcs"].get(best)
-    if best_fc is None:
+    headline = _headline_name(r, headline_pref)
+    hd_fc = _display_fcs(r).get(headline)
+    if hd_fc is None:
         return ""
 
-    fc_start = float(best_fc.iloc[0])
-    fc_end   = float(best_fc.iloc[-1])
+    fc_start = float(hd_fc.iloc[0])
+    fc_end   = float(hd_fc.iloc[-1])
     delta = fc_end - fc_start
     if delta > 0.5:
         direction = f"<b>rise from {fc_start:.1f}% to {fc_end:.1f}%</b>"
@@ -216,8 +239,14 @@ def _narrative_html(r, target_lbl):
         metric, period_unit = "inflation", "months"
     else:
         metric, period_unit = "GDP growth", "quarters"
+
+    if headline == "ensemble":
+        members = r.get("ensemble_members", [])
+        headline_label = f"ensemble of {', '.join(members)}" if members else "ensemble"
+    else:
+        headline_label = f"best model: {headline}"
     parts = [f"<b>{r['country']}</b>'s {metric} is forecast to {direction} over the next "
-             f"{len(best_fc)} {period_unit} (best model: {best})."]
+             f"{len(hd_fc)} {period_unit} ({headline_label})."]
 
     sarimax = r.get("sarimax") or {}
     sig_drivers = [(n, c, p) for n, c, p in sarimax.get("exog_coefs", []) if p < 0.10]
@@ -274,18 +303,19 @@ def _coef_table_html(diag):
     return section("AR / MA", diag["arma_coefs"]) + section("Exogenous drivers", diag["exog_coefs"])
 
 
-def _annual_cards_html(r):
+def _annual_cards_html(r, headline_pref="best"):
     annual = r.get("annual")
     if annual is None:
         return ""
+    headline = _headline_name(r, headline_pref)
     cards = []
     for yr in (2025, 2026, 2027):
-        best_row = annual.loc[r["best_model"]] if r["best_model"] in annual.index else None
-        v = best_row.get(yr) if best_row is not None else None
+        hd_row = annual.loc[headline] if headline in annual.index else None
+        v = hd_row.get(yr) if hd_row is not None else None
         cards.append(
             f'<div class="kpi"><div class="kpi-year">{yr}</div>'
             f'<div class="kpi-val">{_fmt(v, 2)}%</div>'
-            f'<div class="kpi-sub">avg YoY ({r["best_model"]})</div></div>'
+            f'<div class="kpi-sub">avg YoY ({headline})</div></div>'
         )
     return f'<div class="kpi-row">{"".join(cards)}</div>'
 
@@ -293,8 +323,9 @@ def _annual_cards_html(r):
 def _forecast_values_html(r):
     """Best-model and ensemble monthly forecasts with bootstrap 95% CIs."""
     best = r["best_model"]
-    best_fc = r["fcs"].get(best)
-    ens_fc  = r["fcs"].get("ensemble")
+    display = _display_fcs(r)
+    best_fc = display.get(best)
+    ens_fc  = display.get("ensemble")
     residuals = r.get("test_residuals", {})
 
     if best_fc is None:
@@ -354,8 +385,9 @@ def _chart_html(r, target_lbl, target_value=None):
     )
 
     best = r["best_model"]
-    best_fc = r["fcs"].get(best)
-    ens_fc  = r["fcs"].get("ensemble")
+    display = _display_fcs(r)  # YoY for GDP, qoq pct or YoY for CPI
+    best_fc = display.get(best)
+    ens_fc  = display.get("ensemble")
     residuals = r.get("test_residuals", {})
 
     def add_band(point_fc, model_name, color):
@@ -386,9 +418,10 @@ def _chart_html(r, target_lbl, target_value=None):
     return fig.to_html(include_plotlyjs=False, full_html=False, div_id=f"chart_{r['country']}")
 
 
-def _country_section_html(r, target_lbl, target_value=None):
+def _country_section_html(r, target_lbl, target_value=None, headline_pref="best"):
     c = r["country"]
     best = r["best_model"]
+    headline = _headline_name(r, headline_pref)
     members = r.get("ensemble_members", [])
     if "ensemble" in r["fcs"] and members:
         ens_label = "ensemble of " + ", ".join(members)
@@ -397,11 +430,16 @@ def _country_section_html(r, target_lbl, target_value=None):
     else:
         ens_label = "no ensemble (no model beat naive_seasonal)"
 
+    if headline == "ensemble":
+        subtitle = f"Headline: <b>ensemble</b> · best individual: {best}"
+    else:
+        subtitle = f"Best: <b>{best}</b> · {ens_label}"
+
     return f'''
 <section id="{c}" class="country">
-  <h2>{c} <span class="subtitle">Best: <b>{best}</b> · {ens_label}</span></h2>
-  {_narrative_html(r, target_lbl)}
-  {_annual_cards_html(r)}
+  <h2>{c} <span class="subtitle">{subtitle}</span></h2>
+  {_narrative_html(r, target_lbl, headline_pref)}
+  {_annual_cards_html(r, headline_pref)}
   <div class="grid">
     <div class="col">
       <div class="panel"><h3>Forecast</h3>{_chart_html(r, target_lbl, target_value)}</div>
@@ -488,25 +526,26 @@ table.exec-table td a:hover { text-decoration: underline; }
 """
 
 
-def _executive_summary_html(results, targets, target_lbl):
+def _executive_summary_html(results, targets, target_lbl, headline_pref="best"):
     """One-row-per-country table: headline forecast direction + skill + flags."""
     metric = "CPI YoY" if target_lbl == "cpi_yoy" else "GDP YoY"
     rows = []
     for c, r in results.items():
         if r is None:
             continue
-        best = r["best_model"]
-        best_fc = r["fcs"].get(best)
-        if best_fc is None:
+        headline = _headline_name(r, headline_pref)
+        hd_fc = _display_fcs(r).get(headline)
+        if hd_fc is None:
             continue
+        best = r["best_model"]
 
-        fc_start, fc_end = float(best_fc.iloc[0]), float(best_fc.iloc[-1])
+        fc_start, fc_end = float(hd_fc.iloc[0]), float(hd_fc.iloc[-1])
         delta = fc_end - fc_start
         arrow = "↑" if delta > 0.3 else "↓" if delta < -0.3 else "→"
         arrow_color = "bad" if delta > 0.3 else "good" if delta < -0.3 else ""
 
         lb = r["leaderboard"]
-        skill = lb["skill_score"].get(best, np.nan) if "skill_score" in lb.columns else np.nan
+        skill = lb["skill_score"].get(headline, np.nan) if "skill_score" in lb.columns else np.nan
         skill_html = (f'<span class="{"good" if skill > 0 else "bad"}">{skill*100:+.0f}%</span>'
                       if isinstance(skill, (int, float)) and not np.isnan(skill) else "—")
 
@@ -528,7 +567,7 @@ def _executive_summary_html(results, targets, target_lbl):
 
         rows.append(
             f'<tr><td><a href="#{c}"><b>{c}</b></a></td>'
-            f'<td>{best}</td>'
+            f'<td>{headline}</td>'
             f'<td>{fc_start:.1f}% <span class="{arrow_color}">{arrow}</span> {fc_end:.1f}%</td>'
             f'<td>{skill_html}</td>'
             f'<td>{vs_target}</td>'
@@ -541,7 +580,7 @@ def _executive_summary_html(results, targets, target_lbl):
   <h2>Executive summary — {metric} forecasts</h2>
   <table class="lb exec-table">
     <thead><tr>
-      <th>Country</th><th>Best model</th><th>12-period forecast</th>
+      <th>Country</th><th>Headline</th><th>12-period forecast</th>
       <th title="1 - RMSE_model/RMSE_naive. >0 means model beats naive seasonal.">Skill</th>
       {target_col}
       <th title="Compact red-flag indicator: conv = convergence failure, JB = non-normal residuals, ARCH = volatility clustering">Diagnostics</th>
@@ -566,8 +605,11 @@ def build_html_report(results, config, output_path):
     # GDP = potential / trend growth benchmark.  Falls back to legacy
     # `inflation_target` key for back-compat.
     targets = (config.get("country_target") or config.get("inflation_target") or {})
+    headline_pref = config.get("headline_model", "best")
     sections = "".join(
-        _country_section_html(results[c], target_lbl, target_value=targets.get(c))
+        _country_section_html(results[c], target_lbl,
+                              target_value=targets.get(c),
+                              headline_pref=headline_pref)
         for c in countries
     )
 
@@ -590,7 +632,7 @@ def build_html_report(results, config, output_path):
     {nav_links}
   </nav>
   <main>
-    {_executive_summary_html(results, targets, target_lbl)}
+    {_executive_summary_html(results, targets, target_lbl, headline_pref)}
     {sections}
   </main>
 </div>

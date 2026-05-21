@@ -8,33 +8,68 @@ from src.data import build_future_covariates, reconstruct_levels
 from src.models import build_models, fit_predict
 
 
-def extract_rf_importances(rf_model, future_cov_cols):
+def extract_rf_importances(rf_model, future_cov_cols, lags=12, fc_lags=12):
     """
     Return {variable_name: aggregated_importance} from a fitted Darts
-    RandomForestModel.  Sums importance across all lag features of each variable.
-    """
-    sk = getattr(rf_model.model, "model", None) or getattr(rf_model, "model", None)
-    if sk is None or not hasattr(sk, "feature_importances_"):
-        return {}
+    RandomForestModel.  Sums importance across all lag features per variable.
 
-    fi = sk.feature_importances_
-    feature_names = getattr(rf_model, "lagged_feature_names_", None)
-    if feature_names is None or len(feature_names) != len(fi):
+    Tries name-based grouping first (using whatever attribute Darts exposes
+    for feature names); falls back to positional grouping if names aren't
+    available.  Positional layout: [target_lag_-L, ..., target_lag_-1,
+    cov1_lag_0, ..., cov1_lag_{F-1}, cov2_lag_0, ...].
+    """
+    # Locate the underlying sklearn estimator
+    sk = None
+    for attr in ("model", "_model", "estimator", "_estimator"):
+        cand = getattr(rf_model, attr, None)
+        if cand is None:
+            continue
+        if hasattr(cand, "feature_importances_"):
+            sk = cand
+            break
+        # Sometimes Darts wraps sklearn one level deeper
+        nested = getattr(cand, "model", None) or getattr(cand, "estimator", None)
+        if nested is not None and hasattr(nested, "feature_importances_"):
+            sk = nested
+            break
+
+    if sk is None:
         return {}
+    fi = sk.feature_importances_
+
+    # Try name-based grouping first
+    feature_names = None
+    for attr in ("lagged_feature_names_", "lagged_feature_names",
+                 "feature_names_in_"):
+        cand = getattr(rf_model, attr, None) or getattr(sk, attr, None)
+        if cand is not None and len(cand) == len(fi):
+            feature_names = [str(n) for n in cand]
+            break
 
     grouped = {"target_lags": 0.0}
     for col in future_cov_cols:
         grouped[col] = 0.0
 
-    for name, imp in zip(feature_names, fi):
-        matched = False
+    if feature_names is not None:
+        for name, imp in zip(feature_names, fi):
+            matched = False
+            for col in future_cov_cols:
+                if col in name:
+                    grouped[col] += float(imp)
+                    matched = True
+                    break
+            if not matched:
+                grouped["target_lags"] += float(imp)
+    else:
+        # Positional fallback
+        expected = lags + fc_lags * len(future_cov_cols)
+        if len(fi) != expected:
+            return {}
+        grouped["target_lags"] = float(fi[:lags].sum())
+        offset = lags
         for col in future_cov_cols:
-            if col in name:
-                grouped[col] += float(imp)
-                matched = True
-                break
-        if not matched:
-            grouped["target_lags"] += float(imp)
+            grouped[col] = float(fi[offset:offset + fc_lags].sum())
+            offset += fc_lags
 
     return {k: v for k, v in grouped.items() if v > 0}
 
@@ -76,6 +111,11 @@ def select_exog(train_series, future_cov, alpha=0.10):
         return all_cols
 
     pvals = sm_fit.pvalues
+    # Regime dummies go through the same significance filter as everything else.
+    # We did try exempting them ("always keep policy controls"), but with small
+    # samples (e.g. ARG n=47), forcing dummies the data can't identify just
+    # consumes degrees of freedom and breaks AR/MA identification.  Letting the
+    # p-value decide is empirically the better trade-off for forecast quality.
     dropped = [c for c in all_cols if c in pvals.index and pvals[c] > alpha]
     kept   = [c for c in all_cols if c not in dropped]
 
@@ -182,6 +222,7 @@ def ensemble(country, series_raw, series, leaderboard, config,
              if n != "ensemble"]
 
     fcs = {}
+    fcs_yoy = {}  # GDP only: YoY-reconstructed forecasts per model
     annual = {}
     yoy_df = {}
     sarimax_diag = None
@@ -245,6 +286,10 @@ def ensemble(country, series_raw, series, leaderboard, config,
             }
             yoy_df[name] = pd.DataFrame(yoy).dropna()["2026-01-01":"2027-12-31"]
 
+            # YoY forecast series indexed at the forecast dates only —
+            # used by the report's narrative, value table, and CI overlay.
+            fcs_yoy[name] = yoy.loc[fc.index]
+
             annual_df = pd.DataFrame(annual).T
         elif target_lbl == 'cpi_yoy':
             history = series.copy()
@@ -264,6 +309,20 @@ def ensemble(country, series_raw, series, leaderboard, config,
     if ensemble_members:
         fcs["ensemble"] = (pd.concat([fcs[n] for n in ensemble_members], axis=1)
                              .mean(axis=1))
+        if target_lbl == 'gdp_yoy':
+            anchor_full = float(np.log(series_raw).iloc[-1])
+            ens_qoq = fcs["ensemble"]
+            ens_full = reconstruct_levels(anchor_full, ens_qoq, np.log(series_raw))
+            ens_yoy = ens_full.pct_change(4) * 100
+            fcs_yoy["ensemble"] = ens_yoy.loc[ens_qoq.index]
+            # Also populate the annual table for the ensemble
+            ann = ens_yoy.groupby(ens_yoy.index.year).mean()
+            annual["ensemble"] = {
+                2025: ann.get(2025, np.nan),
+                2026: ann.get(2026, np.nan),
+                2027: ann.get(2027, np.nan),
+            }
+            annual_df = pd.DataFrame(annual).T
     return {
         "country":     country,
         "yoy": yoy_df,
@@ -273,6 +332,7 @@ def ensemble(country, series_raw, series, leaderboard, config,
         "ensemble_members": ensemble_members,
         "log_gdp": log_gdp,
         "fcs":         fcs,
+        "fcs_yoy":     fcs_yoy,
         "history":     history,
         "future_cov":  cov_ml_full,
         "future_cov_arima": cov_arima_full,
