@@ -13,31 +13,31 @@ paths:
 
 countries: &countries
   - ARG
-  # - BOL
-  # - BRA
-  # - CHL
-  # - COL
-  # - ECU
-  # - PRY
-  # - PER
-  # - URY
-  # - CRI
-  # - SLV
-  # - GTM
-  # - HTI
-  # - HND
-  # - MEX
-  # - NIC
-  # - PAN
-  # - DOM
-  # - ATG
-  # - BHS
-  # - BRB
-  # - BLZ
-  # - DMA
-  # - GRD
-  # - GUY
-  # - TTO
+  - BOL
+  - BRA
+  - CHL
+  - COL
+  - ECU
+  - PRY
+  - PER
+  - URY
+  - CRI
+  - SLV
+  - GTM
+  - HTI
+  - HND
+  - MEX
+  - NIC
+  - PAN
+  - DOM
+  - ATG
+  - BHS
+  - BRB
+  - BLZ
+  - DMA
+  - GRD
+  - GUY
+  - TTO
 
 truncate_from: # to exclude unusuald data e.g. chronic inflation periods
   ARG: "2003-01-01"
@@ -62,7 +62,7 @@ target:
 # For GDP we default to "ensemble" because (a) the test window is only
 # 8 quarters so single-model rankings are noisy, and (b) policy consumers
 # expect a robust, moderate forecast.  Falls back to "best" when no ensemble.
-headline_model: "ensemble"
+headline_model: "best"
 
 # Potential / trend GDP growth (% YoY) — drawn as a dashed green reference line
 # on each chart and used in the executive summary's "vs potential" column.

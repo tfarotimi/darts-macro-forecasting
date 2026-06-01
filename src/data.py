@@ -152,32 +152,17 @@ def load_country_exog(country, config):
     return pd.concat(dfs, axis=1)
 
 def prune_vif(df, threshold = 5.0):
-    """
-    Iteratively drop the highest-VIF column until all VIF < threshold.
-    Regime dummies (regime_*) are exempt — they're deterministic policy
-    interventions, not statistical features, so collinearity with macro
-    variables during their active period is structural rather than redundant.
-    """
+    """Iteratively drop the highest-VIF column until all VIF < threshold."""
     cols = list(df.dropna().columns)
-    protected = {c for c in cols if str(c).startswith("regime_")}
     while True:
         clean = df[cols].dropna()
-        non_protected = [c for c in cols if c not in protected]
-        if len(non_protected) <= 1:
+        if len(cols) <= 1:
             break
         vifs = [variance_inflation_factor(clean.values, i) for i in range(len(cols))]
-        # Only consider non-protected columns for dropping
-        max_vif = -1
-        drop_idx = None
-        for i, c in enumerate(cols):
-            if c in protected:
-                continue
-            if vifs[i] > max_vif:
-                max_vif = vifs[i]
-                drop_idx = i
-        if drop_idx is None or max_vif < threshold:
+        max_vif = max(vifs)
+        if max_vif < threshold:
             break
-        drop = cols[drop_idx]
+        drop = cols[vifs.index(max_vif)]
         print(f"    [VIF] dropping {drop} (VIF={max_vif:.1f})")
         cols.remove(drop)
     print(f"    [VIF] remainder: {cols}")
