@@ -1,5 +1,6 @@
-outputs/
-artifacts/
-__pycache__/
-*.pyc
-.env
+# outputs/
+# artifacts/
+# __pycache__/
+# *.pyc
+# .env
+# .claude
