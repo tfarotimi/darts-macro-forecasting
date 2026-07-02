@@ -7,6 +7,216 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from src.data import reconstruct_levels
+from src.metrics import bootstrap_ci
+
+
+def _load_published_medians(config):
+    """Load CEPAL's published `md_<region>` columns from the CPI data file — the
+    source-of-truth historical regional medians. Returns a date-indexed DataFrame
+    (e.g. column 'md_R01'), or empty on any failure. These are used verbatim for
+    the OBSERVED portion of each regional line so the report reconciles with the
+    published series by construction (no live-recompute vintage drift); the
+    forecast portion is spliced on after the last published month."""
+    try:
+        path = config["paths"]["data"]
+        sheet = config["paths"]["sheet"]
+        date = config["paths"]["date_col"]
+        df = (pd.read_excel(path, sheet_name=sheet, parse_dates=[date])
+                .set_index(date).sort_index())
+        md_cols = [c for c in df.columns if str(c).startswith("md_")]
+        return df[md_cols]
+    except Exception as e:
+        print(f"  [published md_ load failed: {e}]")
+        return pd.DataFrame()
+
+
+def aggregate_regions(results, config, min_year_n=2):
+    """
+    For each region in config['regions'], take each country's headline
+    forecast (ensemble if it beat naive, else naive_seasonal) and compute the
+    cross-country MEDIAN — unweighted, one country one vote.
+
+    Ragged end-dates are handled per year, not by a shared window: a country
+    contributes to whatever calendar years its forecast covers.  Years backed
+    by fewer than `min_year_n` countries are dropped, so a single stale series
+    (e.g. VCT ending 2022) can't define a year on its own, while every country
+    still counts wherever it overlaps the others.
+
+    Returns: region -> {countries, model_used, median (per-period Series),
+                        annual (DataFrame index=year, cols ['median','n'])}.
+    """
+    regions = config.get("regions")
+    if not regions:
+        return {}
+
+    is_gdp = config.get("target", {}).get("label") == "gdp_yoy"
+
+    HISTORY_MONTHS = 36  # trailing actual window blended in, matches per-country chart
+
+    # Published source-of-truth regional medians (CPI only). The observed line is
+    # taken straight from these so the report matches the published series exactly.
+    md_pub = pd.DataFrame() if is_gdp else _load_published_medians(config)
+
+    region_results = {}
+    for region, members in regions.items():
+        country_series = {}
+        model_used = {}
+        fc_starts = []
+        for c in members:
+            r = results.get(c)
+            if r is None:
+                continue
+            fc_dict = r.get("fcs_yoy") if is_gdp else r.get("fcs")
+            if not fc_dict:
+                continue
+            # Use ensemble if it exists (models beat naive), else fall back to
+            # naive_seasonal — keeps all countries in the regional median so
+            # the group composition stays fixed regardless of model performance.
+            if "ensemble" in fc_dict:
+                model_key = "ensemble"
+            elif "naive_seasonal" in fc_dict:
+                model_key = "naive_seasonal"
+            else:
+                model_key = r.get("best_model", next(iter(fc_dict)))
+            fc_s = fc_dict.get(model_key)
+            if fc_s is None or not len(fc_s):
+                continue
+
+            # Blend trailing actual history into the forecast (actual takes
+            # precedence on any overlap). Countries have ragged last-actual
+            # dates (Dec 2025 - Mar 2026), so a forecast-only median composes
+            # its earliest published months from whichever handful of countries
+            # happen to have the shortest data — typically small, currency-pegged
+            # economies with structurally low inflation — while bigger, higher-
+            # inflation economies are still "actual" and don't contribute yet.
+            # That produces a phantom drop right at the actual/forecast seam
+            # that has nothing to do with the forecast itself. Blending means
+            # every country contributes real data while it has it and a
+            # forecast once it doesn't, so the regional median is always a
+            # full, consistent panel and the chart is continuous through the seam.
+            hist_s = r.get("history")
+            if hist_s is not None and len(hist_s):
+                cutoff = fc_s.index[0] - pd.DateOffset(months=HISTORY_MONTHS)
+                hist_recent = hist_s.loc[hist_s.index >= cutoff]
+                s = pd.concat([hist_recent, fc_s])
+                s = s[~s.index.duplicated(keep="first")].sort_index()
+            else:
+                s = fc_s
+
+            country_series[c] = s
+            model_used[c] = model_key
+            fc_starts.append(fc_s.index[0])
+
+        # Aggregate driver evidence across countries in the region.
+        # RF importances: average across countries that reported the variable.
+        # SARIMAX: count how many countries have a significant coefficient (p<0.10)
+        # and average the sign/magnitude among those.
+        driver_rf = {}
+        driver_sx = {}
+        for c in members:
+            r = results.get(c)
+            if r is None:
+                continue
+            for var, imp in (r.get("rf_importances") or {}).items():
+                driver_rf.setdefault(var, []).append(float(imp))
+            for name, coef, pval in (r.get("sarimax") or {}).get("exog_coefs", []):
+                driver_sx.setdefault(name, []).append((float(coef), float(pval)))
+
+        all_vars = sorted(set(driver_rf) | set(driver_sx),
+                          key=lambda v: (0 if v == "target_lags" else 1,
+                                         -np.mean(driver_rf.get(v, [0]))))
+        drivers = []
+        for var in all_vars:
+            rf_vals   = driver_rf.get(var, [])
+            sx_items  = driver_sx.get(var, [])
+            sig       = [(c, p) for c, p in sx_items if p < 0.10]
+            drivers.append({
+                "variable":   var,
+                "rf_avg":     float(np.mean(rf_vals)) if rf_vals else 0.0,
+                "rf_n":       len(rf_vals),
+                "sx_sig_n":   len(sig),
+                "sx_n":       len(sx_items),
+                "sx_avg_coef": float(np.mean([c for c, p in sig])) if sig else float("nan"),
+            })
+
+        if len(country_series) < 2:
+            continue
+
+        df = pd.DataFrame(country_series)              # period x country (ragged)
+
+        # Annual median across countries, with a per-year contributor count.
+        ann_country = df.groupby(df.index.year).mean()  # year x country (skipna)
+        annual = pd.DataFrame({
+            "median": ann_country.median(axis=1),
+            "n":      ann_country.notna().sum(axis=1).astype(int),
+        })
+        annual = annual[annual["n"] >= min_year_n]
+        if annual.empty:
+            continue
+
+        keep_years = set(annual.index)
+        # Month-level contributor count: require at least half the region's
+        # members to still be present. This prevents tail-end composition jumps
+        # when ragged forecast end-dates cause low-inflation countries (e.g.
+        # dollarized SLV/PAN) to drop out, leaving a non-representative subset.
+        month_n      = df.notna().sum(axis=1)
+        min_month_n  = max(2, len(country_series) // 2)
+        median_fc    = df.median(axis=1)
+        median_fc    = median_fc[
+            median_fc.index.year.isin(keep_years) & (month_n >= min_month_n)
+        ]
+        median_fc.name = region
+
+        # Splice in the PUBLISHED median for the observed portion: use CEPAL's
+        # md_<region> verbatim through its last reported month, then our computed
+        # cross-country median for everything after (the forecast). This pins the
+        # observed line to the source of truth — no live-recompute vintage drift —
+        # while keeping our forward path. Limited to the same lookback window the
+        # computed line already spans so the chart range is unchanged.
+        pub = md_pub.get(f"md_{region}")
+        if pub is not None and pub.notna().any():
+            pub = pub.dropna()
+            pub = pub[pub.index >= median_fc.index.min()]
+            if len(pub):
+                cutoff = pub.index[-1]
+                fc_tail = median_fc[median_fc.index > cutoff]
+                median_fc = pd.concat([pub, fc_tail]).sort_index()
+                median_fc.name = region
+                # Recompute the annual table from the spliced line so the yearly
+                # figures match the monthly line the user actually sees.
+                ann_m = median_fc.groupby(median_fc.index.year).mean()
+                n_by_yr = df.groupby(df.index.year).apply(
+                    lambda g: int(g.notna().any().sum()))
+                annual = pd.DataFrame({"median": ann_m}).dropna()
+                annual["n"] = [int(n_by_yr.get(y, len(country_series))) for y in annual.index]
+
+        region_results[region] = {
+            "countries":  list(country_series.keys()),
+            "model_used": model_used,
+            "median":     median_fc,
+            "annual":     annual,
+            "drivers":    drivers,
+            # Boundary where the published-observed line hands off to our forecast.
+            "fc_start_range": (min(fc_starts), max(fc_starts)) if fc_starts else None,
+        }
+
+    return region_results
+
+
+def display_region_aggregates(region_results):
+    if not region_results:
+        return
+    print("\n")
+    print(" REGIONAL MEDIAN FORECASTS ".center(60, "="))
+    for region, r in region_results.items():
+        print(f"\n  {region.upper()}  ({len(r['countries'])} countries)")
+        for c, mk in r["model_used"].items():
+            tag = "" if mk != "naive_seasonal" else "  [naive]"
+            print(f"    {c}{tag}")
+        print(f"  {'year':>6} {'median':>8} {'n':>3}")
+        for yr, row in r["annual"].iterrows():
+            print(f"  {yr:>6} {row['median']:>+8.2f}% {int(row['n']):>3}")
+
 
 def display_cpi_results(r):
 
@@ -33,9 +243,16 @@ def display_results(r, config):
 
     else:
         print("\n")
-        header = f"BEST FORECAST: {r['best_model']} for {r['country'].upper()}"
+        best = r["best_model"]
+        header = f"BEST FORECAST: {best} for {r['country'].upper()}"
         print(header.center(50, "="))
-        print(r["fcs"][r['best_model']].to_string(index=False))
+        fc = r["fcs"].get(best)
+        if fc is None:
+            avail = list(r["fcs"].keys())
+            print(f"  (best model '{best}' not in fcs — degenerate? available: {avail})")
+            fc = r["fcs"].get("ensemble") or (r["fcs"][avail[0]] if avail else None)
+        if fc is not None:
+            print(fc.to_string(index=False))
 
         if 'ensemble' in r["fcs"]:
             print("\n")
@@ -65,9 +282,9 @@ def display_results(r, config):
 def plot_country_diagnostic(target_lbl,
     country, history, fcs, best_model, log_gdp=None,
     ensemble_key=None, history_months=36,
-    html_path=None, png_path=None,
+    html_path=None, png_path=None, errors_by_h=None,
 ):
-    """Plot observed history + best-model forecast + ensemble."""
+    """Plot observed history + best-model forecast + ensemble (+ 95% CI band)."""
     fc_start = fcs[best_model].index[0]
     cutoff = fc_start - pd.DateOffset(months=history_months)
 
@@ -123,6 +340,27 @@ def plot_country_diagnostic(target_lbl,
         ens_fc  = splice(fcs[ensemble_key]) if ensemble_key in fcs else None
 
     fig = go.Figure()
+
+    # 95% CI band around the headline forecast, added first so the lines draw on
+    # top. Uses the horizon-scaled bootstrap (metrics.bootstrap_ci): the band is
+    # scaled by each horizon's own backtest RMSE, so it fans out from the data.
+    if target_lbl == "cpi_yoy" and errors_by_h:
+        headline = ensemble_key if (ensemble_key and ensemble_key in fcs) else best_model
+        pt = fcs.get(headline)
+        E = errors_by_h.get(headline)
+        if pt is not None and E is not None:
+            lo, hi = bootstrap_ci(pt, E)
+            if lo is not None:
+                anchor = float(hist.iloc[-1])
+                xb  = [hist.index[-1]] + list(pt.index)
+                hib = [anchor] + list(hi)
+                lob = [anchor] + list(lo)
+                fig.add_trace(go.Scatter(
+                    x=xb, y=hib, mode="lines", line=dict(width=0),
+                    showlegend=False, hoverinfo="skip"))
+                fig.add_trace(go.Scatter(
+                    x=xb, y=lob, mode="lines", line=dict(width=0), fill="tonexty",
+                    fillcolor="rgba(31,119,180,0.15)", name="95% CI", hoverinfo="skip"))
 
     fig.add_trace(go.Scatter(
         x=hist.index, y=hist.values, name="observed",

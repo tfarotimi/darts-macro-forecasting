@@ -1,3 +1,4 @@
+import warnings
 import pandas as pd
 import numpy as np
 import yaml
@@ -9,6 +10,8 @@ from darts.models import (
     LinearRegressionModel, RandomForestModel,
 )
 from statsmodels.stats.outliers_influence import variance_inflation_factor
+from statsmodels.tsa.arima.model import ARIMA as SMARIMA
+from statsmodels.tsa.stattools import adfuller
 
 
 
@@ -16,6 +19,26 @@ from statsmodels.stats.outliers_influence import variance_inflation_factor
 def load_config(path):
     with open(path, "r") as f:
               return yaml.safe_load(f)
+
+
+def fetch_weo_forecasts(countries):
+    """Pull CPI inflation forecasts from IMF WEO via the public DataMapper API.
+    Returns {iso3: {year: pct}} for years 2024+.  Empty dict on failure."""
+    import requests
+    try:
+        r = requests.get(
+            "https://www.imf.org/external/datamapper/api/v1/PCPIPCH",
+            timeout=20,
+        )
+        r.raise_for_status()
+        vals = r.json()["values"]["PCPIPCH"]
+        return {
+            c: {int(yr): float(v) for yr, v in vals[c].items() if int(yr) >= 2024}
+            for c in countries if c in vals
+        }
+    except Exception as e:
+        print(f"[WEO] fetch failed: {e}")
+        return {}
 
 
 
@@ -33,15 +56,22 @@ def load_country(country:str, config:dict):
 
     df = (pd.read_excel(target_data_path, sheet_name=sheet, parse_dates=[date])
             .set_index(date).sort_index())
-    s = df[country].dropna()
+
+    # The data file uses a few non-ISO column names (e.g. HON, BHM); map the
+    # config's ISO code to the actual column when an alias is defined.
+    col = (config.get("country_aliases") or {}).get(country, country)
+    s = df[col].dropna()
 
     cutoff = truncate_from.get(country)
 
     if cutoff:
         s = s[s.index >= cutoff]
 
-    how = "start" if freq == "M" else "end"
-    s.index = pd.PeriodIndex(s.index, freq=freq).to_timestamp(how=how).normalize()
+    # Monthly targets anchor to month-START so they line up with the covariate
+    # grid (_prepare_sheet resamples exog with "MS"); quarterly/other pass through
+    # unchanged ("QE" already matches the covariate's quarter-end anchor).
+    resample_freq = "MS" if freq == "M" else freq
+    s = s.resample(resample_freq).mean()
     s.name = target_lbl
     return s
 
@@ -73,7 +103,6 @@ def _prepare_sheet(df, source_freq, target_freq, date_col):
 
     if df is None:
         return None
-    print(df.index[0])
 
 
     df = df.set_index(date_col).sort_index()
@@ -213,11 +242,22 @@ def project_covariate(obs_series, freq, horizon):
         )
         return pd.Series(s.iloc[-1], index=idx, name=s.name)
 
-    ts = TimeSeries.from_series(s, freq=freq)
-    mdl = AutoARIMA()
-    mdl.fit(ts)
-    fc = mdl.predict(horizon)
-    return fc.to_series().rename(s.name)
+    # ARIMA(1,d,0) — ADF test selects d∈{0,1} per covariate.
+    # Stationary series (VIX, yield curve, policy rates) get d=0 so the
+    # projection mean-reverts; non-stationary series (oil, food, FX) get d=1.
+    # p=1, q=0 fixed — no grid search, model selection stays on the target.
+    inferred = pd.infer_freq(s.index) or ("MS" if freq == "M" else freq)
+    offset = pd.DateOffset(months=1) if freq == "M" else pd.DateOffset(months=3)
+    idx = pd.date_range(s.index[-1] + offset, periods=horizon, freq=inferred)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            adf_p = adfuller(s.values, maxlag=2, autolag=None)[1]
+            d = 0 if adf_p < 0.05 else 1
+            fc_vals = SMARIMA(s.values, order=(1, d, 0)).fit(disp=False).forecast(horizon)
+        return pd.Series(fc_vals, index=idx, name=s.name)
+    except Exception:
+        return pd.Series(s.iloc[-1], index=idx, name=s.name)
 
 def build_future_covariates(country, series, config, kept_cols = None):
     """
@@ -241,6 +281,15 @@ def build_future_covariates(country, series, config, kept_cols = None):
     series_end   = series.index[-1]
     exog_obs = exog_raw.loc[series_start:series_end].copy()
 
+    # Some sources (e.g. yfinance on thinly-traded pegged currencies) have
+    # missing months, producing an irregular index that Darts rejects.
+    # Reindex to a strict monthly grid and forward-fill interior gaps so the
+    # covariate frame stays aligned with the target series.
+    freq = config["target"]["frequency"]
+    if freq == "M":
+        full_idx = pd.date_range(series_start, series_end, freq="MS")
+        exog_obs = exog_obs.reindex(full_idx).ffill()
+
     # Append regime dummies (step functions) if configured for this country.
     # They flow through VIF + significance pruning like any other exog.
     regime_df = build_regime_dummies(country, exog_obs.index, config)
@@ -262,10 +311,20 @@ def build_future_covariates(country, series, config, kept_cols = None):
 
     projection_length = horizon + LAGS - 1
 
+    # Project every covariate to a COMMON end = series_end + projection_length,
+    # rather than a fixed count from each column's own last observation. Country
+    # exog often ends earlier than the global exog; projecting a fixed length from
+    # each would leave short columns, and the final .dropna() would truncate the
+    # whole covariate down to the shortest — silently starving future-covariate
+    # models (linreg / random_forest / auto_arima) at long horizons (e.g. n=21).
+    pfreq = "M" if freq == "M" else "Q"
+    target_period = series_end.to_period(pfreq) + projection_length
+
     projected = {}
     for col in exog_cols:
         obs_s = exog_obs[col].dropna()
-        fc_s = project_covariate(obs_s, freq, projection_length)
+        n_project = (target_period - obs_s.index[-1].to_period(pfreq)).n
+        fc_s = project_covariate(obs_s, freq, n_project)
         full = pd.concat([obs_s, fc_s])
         projected[col] = full
 

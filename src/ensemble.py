@@ -8,6 +8,47 @@ from src.data import build_future_covariates, reconstruct_levels
 from src.models import build_models, fit_predict
 
 
+def _is_degenerate(fc_series, lags, tol=1e-4):
+    """Detect leaf-exhaustion / fixed-point convergence in a multi-step forecast.
+
+    Tree models (RandomForest, XGBoost) use recursive prediction: once the
+    forecast horizon exceeds `lags`, every input is the model's own prior output.
+    The series then collapses to a repeating leaf-node mean.  We flag this by
+    checking whether the tail has essentially zero variance.  A tolerance of
+    1e-4 pp is tight enough that real economic forecasts never trip it, but the
+    repeating-decimal signature (e.g. 2.680003, 2.680003, ...) always does.
+
+    The tail window anchors to the END of the series (last 8 steps), not just
+    `lags` steps in: the single transitional value right at the `lags`
+    boundary (still partly influenced by real lagged inputs) can inflate the
+    tail's std just enough to dodge a window that starts exactly at `lags`,
+    letting an otherwise fully-collapsed forecast slip through.
+    """
+    n = len(fc_series)
+    start = max(lags, n - 8)
+    tail = fc_series.iloc[start:]
+    if len(tail) < 3:
+        return False
+    return float(tail.std()) < tol
+
+
+def _is_sustained_deflation(fc_series, threshold=-2.0, consec=3):
+    """Return True if the forecast has `consec` or more consecutive months
+    below `threshold` percent.  Sustained CPI deflation at this magnitude has
+    never been observed in any LAC economy and signals extrapolation breakdown
+    (e.g. a linear trend model running past the end of a disinflation episode).
+    The model stays in fcs for diagnostics but is excluded from the ensemble."""
+    count = 0
+    for v in fc_series:
+        if v < threshold:
+            count += 1
+            if count >= consec:
+                return True
+        else:
+            count = 0
+    return False
+
+
 def extract_rf_importances(rf_model, future_cov_cols, lags=12, fc_lags=12):
     """
     Return {variable_name: aggregated_importance} from a fitted Darts
@@ -50,26 +91,48 @@ def extract_rf_importances(rf_model, future_cov_cols, lags=12, fc_lags=12):
     for col in future_cov_cols:
         grouped[col] = 0.0
 
+    # Longest-first so a longer component name is preferred when we have to
+    # fall back to substring matching (prevents "rm" stealing "itcrm").
+    cols_by_len = sorted(future_cov_cols, key=len, reverse=True)
+
+    def _attribute(name):
+        """Map a Darts lagged-feature name to its covariate (or target bucket).
+
+        Darts names look like ``{component}_futcov_lag{k}`` (future cov),
+        ``{component}_pastcov_lag{k}`` (past cov), or ``{idx}_target_lag{-k}``
+        (autoregressive target lag).  We split on the covariate marker and match
+        the *exact* component, so a short name no longer absorbs a longer one's
+        importance.  Substring matching is only a last-ditch fallback.
+        """
+        for marker in ("_futcov_lag", "_pastcov_lag"):
+            if marker in name:
+                comp = name.split(marker)[0]
+                if comp in grouped:
+                    return comp
+                for col in cols_by_len:        # darts may sanitise names
+                    if col in name:
+                        return col
+                return None
+        return None  # target lag (or unrecognised) -> autoregressive bucket
+
     if feature_names is not None:
         for name, imp in zip(feature_names, fi):
-            matched = False
-            for col in future_cov_cols:
-                if col in name:
-                    grouped[col] += float(imp)
-                    matched = True
-                    break
-            if not matched:
-                grouped["target_lags"] += float(imp)
+            comp = _attribute(name)
+            grouped[comp if comp is not None else "target_lags"] += float(imp)
     else:
-        # Positional fallback
-        expected = lags + fc_lags * len(future_cov_cols)
-        if len(fi) != expected:
+        # Positional fallback — derive lag counts from the model itself rather
+        # than trusting default args (the configured lags may differ).  Names
+        # are virtually always available on modern Darts, so this is best-effort.
+        model_lags = getattr(rf_model, "lags", None) or {}
+        n_tgt = len(model_lags.get("target", range(lags)))
+        n_cov = len(model_lags.get("future", range(fc_lags)))
+        if n_tgt + n_cov * len(future_cov_cols) != len(fi):
             return {}
-        grouped["target_lags"] = float(fi[:lags].sum())
-        offset = lags
+        grouped["target_lags"] = float(fi[:n_tgt].sum())
+        offset = n_tgt
         for col in future_cov_cols:
-            grouped[col] = float(fi[offset:offset + fc_lags].sum())
-            offset += fc_lags
+            grouped[col] = float(fi[offset:offset + n_cov].sum())
+            offset += n_cov
 
     return {k: v for k, v in grouped.items() if v > 0}
 
@@ -132,7 +195,7 @@ def sarimax_diagnostics(model, series, future_cov=None, verbose=True):
     Refit AutoARIMA order with statsmodels, print summary, and return a
     structured dict of coefficients and residual diagnostics for downstream
     reporting (HTML / Excel).
-    """
+    """ 
     fitted = model.model.model_
     p, q, P, Q, s, d, D = fitted["arma"]
     seasonal_order = (P, D, Q, s) if s > 1 else (0, 0, 0, 0)
@@ -200,7 +263,8 @@ def sarimax_diagnostics(model, series, future_cov=None, verbose=True):
     return diagnostics
 
 def ensemble(country, series_raw, series, leaderboard, config,
-             arima_cols, ml_cols, test_residuals=None, print_summary=True):
+             arima_cols, ml_cols, test_residuals=None, print_summary=True,
+             observed=None, errors_by_h=None):
     """
     Forecast using full series and best-performing models. Display sarimax summary,
 
@@ -227,6 +291,8 @@ def ensemble(country, series_raw, series, leaderboard, config,
     yoy_df = {}
     sarimax_diag = None
     rf_importances = {}
+    excluded = {}  # model -> reason, surfaced in the report so a good test-set
+                    # RMSE that never makes it into "best"/"ensemble" is explained
 
     # Build both covariate sets from FULL series for final forecast
     cov_ml_full    = build_future_covariates(country, series, config, kept_cols=ml_cols)
@@ -238,13 +304,32 @@ def ensemble(country, series_raw, series, leaderboard, config,
     def cov_for(name):
         return cov_arima_full if name == "auto_arima" else cov_ml_full
 
+    lags = config["parameters"]["lags"]
     val_models = build_models(valid, config)
+
+    # Defaults so the return dict is always well-formed even when no model
+    # produces a forecast (e.g. a gappy series where every model returns NaN,
+    # leaving `valid` empty or every iteration hitting a `continue`). Without
+    # these the function raised UnboundLocalError and the country dropped out
+    # of every regional median entirely.
+    log_gdp = None
+    annual_df = None
+    # For CPI, the displayed/aggregated history is the ORIGINAL gappy actuals
+    # (NaN-excluded in the regional median, matching md_*), not the
+    # gap-interpolated series the models were fit on.
+    history = (observed if observed is not None else series).copy()
 
     for name in valid:
         m = val_models[name]
         model, fc = fit_predict(m, series, horizon, cov_for(name))
 
         if isinstance(fc, Exception):
+            excluded[name] = "fit failed on full series"
+            continue
+
+        if _is_degenerate(fc.to_series(), lags):
+            print(f"  [degenerate] {name} converged to a fixed point after {lags} steps — excluded")
+            excluded[name] = "forecast collapsed to a fixed point"
             continue
 
         if name == "auto_arima":
@@ -263,9 +348,6 @@ def ensemble(country, series_raw, series, leaderboard, config,
                 print(f"  [rf importance failed: {e}]")
 
         fcs[name] = fc.to_series()
-
-        log_gdp = None
-        annual_df = None
 
         if target_lbl == 'gdp_yoy':
 
@@ -291,21 +373,35 @@ def ensemble(country, series_raw, series, leaderboard, config,
             fcs_yoy[name] = yoy.loc[fc.index]
 
             annual_df = pd.DataFrame(annual).T
-        elif target_lbl == 'cpi_yoy':
-            history = series.copy()
+        # CPI: history is the gappy `observed` series set before the loop.
 
-    # Best individual model (ensemble is a meta-row, can't be refit on full series)
-    best_model = next(
-        (m for m in leaderboard.index if m not in ("ensemble", "naive_seasonal")),
-        leaderboard.index[0],
-    )
+    # Single eligibility gate shared by "best individual model" AND ensemble
+    # membership: must have actually produced a forecast (survived the
+    # degeneracy check on the final full-series refit), must beat naive_seasonal
+    # on rolling-origin RMSE, and — for CPI — must not imply sustained deflation
+    # over the full horizon. A model can win the 12-month rolling-origin RMSE
+    # test and still blow up over a 21+ month extrapolation (e.g. ets in BOL
+    # trending to -22%); gating both selections the same way means "best" and
+    # "ensemble" never disagree, and a short-horizon RMSE win can't surface a
+    # forecast nothing else would touch.
     naive_rmse = leaderboard["rmse_yoy_pp"].get("naive_seasonal", np.inf)
-    ensemble_members = [
-        n for n in valid
-        if n in fcs
-        and n != "naive_seasonal"
-        and leaderboard["rmse_yoy_pp"].get(n, np.inf) < naive_rmse
-    ]
+    ensemble_members = []
+    for n in leaderboard.index:
+        if n not in fcs or n in ("naive_seasonal", "ao_benchmark", "ensemble"):
+            continue
+        if leaderboard["rmse_yoy_pp"].get(n, np.inf) >= naive_rmse:
+            continue
+        if target_lbl == "cpi_yoy" and _is_sustained_deflation(fcs[n]):
+            print(f"  [deflation-excl] {n} excluded — forecast implies sustained deflation")
+            excluded[n] = "forecast implies sustained deflation (>2% for 3+ months)"
+            continue
+        ensemble_members.append(n)
+
+    # leaderboard.index is already sorted ascending by RMSE, so the first
+    # eligible entry is the best individual model that passed every gate.
+    # If nothing beats naive, be honest about it rather than silently
+    # surfacing the least-bad failure as "best".
+    best_model = ensemble_members[0] if ensemble_members else "naive_seasonal"
     if ensemble_members:
         fcs["ensemble"] = (pd.concat([fcs[n] for n in ensemble_members], axis=1)
                              .mean(axis=1))
@@ -330,6 +426,7 @@ def ensemble(country, series_raw, series, leaderboard, config,
         "annual":annual_df,
         "best_model":  best_model,
         "ensemble_members": ensemble_members,
+        "excluded":    excluded,
         "log_gdp": log_gdp,
         "fcs":         fcs,
         "fcs_yoy":     fcs_yoy,
@@ -339,4 +436,5 @@ def ensemble(country, series_raw, series, leaderboard, config,
         "sarimax":     sarimax_diag,
         "rf_importances": rf_importances,
         "test_residuals": test_residuals or {},
+        "errors_by_h": errors_by_h or {},
     }

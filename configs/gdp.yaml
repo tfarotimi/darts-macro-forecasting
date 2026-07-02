@@ -38,6 +38,40 @@ countries: &countries
   - GRD
   - GUY
   - TTO
+  - JAM
+  - LCA
+  - VCT
+
+# Some columns in data/lac_gdp.xlsx use non-ISO codes.  Map the ISO code used
+# throughout this config to the actual column name in the spreadsheet.
+country_aliases:
+  HND: HON   # Honduras
+  BHS: BHM   # Bahamas
+
+# Regional aggregates — cross-country MEDIAN of each country's headline forecast
+# (forecast-then-aggregate).  Official CEPAL groupings; absent countries
+# (e.g. VEN, CUB, JAM, SUR) are simply skipped.  Boundary calls noted inline.
+regions:
+  # R01 — Latin America & the Caribbean: every country in the run
+  R01:   [ARG, BOL, BRA, CHL, COL, ECU, PRY, PER, URY,
+          CRI, SLV, GTM, HTI, HND, MEX, NIC, PAN, DOM,
+          ATG, BHS, BRB, BLZ, DMA, GRD, GUY, TTO, JAM, LCA, VCT]
+  # R02 — Latin America 
+  R02:   [ARG, BOL, BRA, CHL, COL, ECU, PRY, PER, URY,
+          CRI, SLV, GTM, HND, NIC, PAN, MEX, DOM, HTI]
+  # SUR10 — South America (VEN absent → 9).
+  SUR10: [ARG, BOL, BRA, CHL, COL, ECU, PRY, PER, URY]
+  # CEN09 — Central America 
+  CEN09: [BLZ, CRI, DOM, SLV, GTM, HTI, HND, NIC, PAN]
+  # CEN10 — Central America + Mexico
+  CEN10: [BLZ, CRI, DOM, SLV, GTM, HTI, HND, NIC, PAN, MEX]
+  # CAR13 / R07 — the Caribbean.  All Caribbean countries are included
+  # regardless of how stale their last observation is (BHS→2024, LCA→2024,
+  # VCT→2022); ragged end-dates are handled in aggregate_regions.
+  # KNA, SUR, CUB still absent from the data.  ATG, BRB, BLZ, DMA, GRD, GUY
+  # are listed but have no GDP column yet, so they are skipped automatically.
+  CAR13: [ATG, BHS, BRB, BLZ, DMA, GRD, GUY, TTO, JAM, LCA, VCT]
+  R07:   [ATG, BHS, BRB, BLZ, DMA, GRD, GUY, TTO, JAM, LCA, VCT]
 
 truncate_from: # to exclude unusuald data e.g. chronic inflation periods
   ARG: "2003-01-01"
@@ -57,12 +91,6 @@ target:
   label: "gdp_yoy"
   frequency: "Q"
   transform: "log"
-
-# Which forecast to feature in narrative, executive summary, and KPI cards.
-# For GDP we default to "ensemble" because (a) the test window is only
-# 8 quarters so single-model rankings are noisy, and (b) policy consumers
-# expect a robust, moderate forecast.  Falls back to "best" when no ensemble.
-headline_model: "best"
 
 # Potential / trend GDP growth (% YoY) — drawn as a dashed green reference line
 # on each chart and used in the executive summary's "vs potential" column.
@@ -96,6 +124,8 @@ country_target:
   BLZ: 2.5
   DMA: 1.5
   GRD: 2.5
+  LCA: 2.0
+  VCT: 2.0
 
 # ************* EXOGENOUS VARIABLES *******************
 exog:
@@ -116,6 +146,7 @@ models:
   - linreg
   - random_forest
   - theta
+  - ao_benchmark
 
 output:
   html: true

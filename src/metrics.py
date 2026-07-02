@@ -1,37 +1,65 @@
 """Forecast accuracy metrics: Theil U2, Diebold-Mariano, skill score, bootstrap CIs."""
 import numpy as np
+import pandas as pd
 from scipy.stats import t as student_t
 
 
-def bootstrap_ci(point_fc, residuals, n_boot=1000, alpha=0.05, seed=42):
+def bootstrap_ci(point_fc, errors_by_h, n_boot=1000, alpha=0.05, seed=42):
     """
-    Empirical confidence interval via residual bootstrap.
+    Empirical confidence interval via residual bootstrap with a HORIZON-SPECIFIC
+    scale — so the band fans out (narrow near-term, wider long-term) instead of
+    applying one pooled, long-horizon-inflated error to every step.
 
-    For each of n_boot iterations, samples a residual per horizon step (with
-    replacement) and scales by sqrt(h) to account for horizon-compounding
-    uncertainty.  Takes 2.5/97.5 percentiles across iterations.
+    `errors_by_h` is a 2-D array (n_origins x H) of rolling-origin forecast
+    errors: column h is the error at forecast step h+1 across origins. We take
+    the SCALE at each horizon from that horizon's own RMSE (sigma_h), and the
+    SHAPE (fat tails) from pooling the per-horizon-standardized residuals. No
+    Gaussianity assumption; no sqrt(h) double-count (the fan is measured from
+    the backtest, not assumed).
 
-    No Gaussianity assumption — works for fat-tailed (JB-failing) residuals.
+    Earlier this pooled every horizon into one flat residual array AND multiplied
+    by sqrt(h) — so even the 1-step band was drawn from a distribution dominated
+    by 18-step errors, then widened again. That is the bug this replaces.
 
     Returns (lower, upper) arrays of length len(point_fc), or (None, None) if
-    insufficient residuals.
+    there aren't enough origins to estimate a horizon-varying scale.
     """
-    if point_fc is None or residuals is None or len(residuals) < 3:
+    if point_fc is None or errors_by_h is None:
+        return None, None
+    E = np.asarray(errors_by_h, dtype=float)
+    if E.ndim != 2 or E.shape[0] < 2 or E.shape[1] < 1:
         return None, None
 
+    H_fc = len(point_fc)
+
+    # Scale: RMSE at each horizon across origins.
+    with np.errstate(invalid="ignore"):
+        sigma_h = np.sqrt(np.nanmean(E ** 2, axis=0))          # (H,)
+    if not np.isfinite(sigma_h).any() or np.nansum(sigma_h) == 0:
+        return None, None
+    # Only ~5 origins per horizon, so smooth lightly to avoid a jagged band.
+    sigma_s = (pd.Series(sigma_h).rolling(3, center=True, min_periods=1)
+                 .mean().to_numpy())
+
+    # Shape: standardize each error by its own horizon's scale -> unit, horizon-free.
+    with np.errstate(invalid="ignore", divide="ignore"):
+        Z = E / np.where(sigma_h > 0, sigma_h, np.nan)[None, :]
+    z = Z[np.isfinite(Z)]
+    if len(z) < 3:
+        return None, None
+    z = z - z.mean()                                            # remove any bias
+
+    # Align the scale curve to the forecast length (extend flat if backtest shorter).
+    if len(sigma_s) < H_fc:
+        sigma_s = np.concatenate([sigma_s, np.repeat(sigma_s[-1], H_fc - len(sigma_s))])
+    sigma_s = sigma_s[:H_fc]
+
     rng = np.random.default_rng(seed)
-    r = np.asarray(residuals, dtype=float)
-    r = r - r.mean()  # remove any systematic bias
-
-    H = len(point_fc)
-    sigma_h = np.sqrt(np.arange(1, H + 1))
-
-    # n_boot paths of length H, each scaled by horizon
-    sampled = rng.choice(r, size=(n_boot, H), replace=True) * sigma_h[None, :]
+    sampled = rng.choice(z, size=(n_boot, H_fc), replace=True) * sigma_s[None, :]
     paths = np.asarray(point_fc.values, dtype=float)[None, :] + sampled
 
-    lo = np.percentile(paths, 100 * alpha / 2,        axis=0)
-    hi = np.percentile(paths, 100 * (1 - alpha / 2),  axis=0)
+    lo = np.percentile(paths, 100 * alpha / 2,       axis=0)
+    hi = np.percentile(paths, 100 * (1 - alpha / 2), axis=0)
     return lo, hi
 
 

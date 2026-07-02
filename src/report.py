@@ -10,30 +10,37 @@ from src.output import plot_country_diagnostic
 # ------------------------------------------------------------------ glossary
 
 VARIABLE_DESCRIPTIONS = {
-    "FEDFUNDS":      "US Federal Funds Rate — global policy-rate benchmark",
-    "POILBREUSDM":   "Brent crude oil price (% change)",
-    "PFOODINDEXM":   "IMF food commodity price index (% change)",
-    "PALLFNFINDEXM": "IMF non-fuel commodity index (% change)",
-    "METALS":        "IMF non-fuel commodity index (% change)",
-    "COPPER":        "LME copper price (% change) — industrial activity proxy",
-    "VIX":           "CBOE volatility index — market fear / risk-off gauge",
-    "UST10Y":        "US 10-year Treasury yield (change in pp)",
-    "DXY":           "Trade-weighted USD index (% change) — dollar strength",
-    "YIELD_CURVE":   "US 10Y–2Y Treasury spread — recession leading indicator",
-    "GSCPI":         "NY Fed Global Supply Chain Pressure Index",
-    "US_CPI":        "US headline CPI (% change) — external inflation pressure",
-    "US_GDP":        "US real GDP (% change) — global demand proxy",
-    "c_sa":          "Country-specific: consumption (seasonally adjusted)",
-    "g_sa":          "Country-specific: government spending (seasonally adjusted)",
-    "rm":            "Country-specific: monetary aggregate / reserves",
-    "il":            "Country-specific: short-term interest rate",
-    "tot":           "Country-specific: terms of trade",
-    "act_eco_bra":   "Brazil economic activity index (regional spillover)",
-    "itcrm":         "Multilateral real exchange rate",
-    # Regime dummies — step functions added via configs/*.yaml regimes block
-    "regime_milei":  "Regime dummy: 1 from Dec 2023 onwards (Milei administration)",
-    "regime_covid":  "Regime dummy: 1 from Mar 2020 onwards (COVID disruption)",
-    "regime_macri":  "Regime dummy: 1 from Dec 2015 onwards (Macri liberalization)",
+    "target_lags":   "Own inflation momentum (past values of inflation itself)",
+    "FEDFUNDS":      "US Federal Funds Rate",
+    "POILBREUSDM":   "Brent crude oil price",
+    "PFOODINDEXM":   "Global food prices",
+    "PALLFNFINDEXM": "Non-fuel commodity prices",
+    "METALS":        "Metal prices",
+    "COPPER":        "Copper price",
+    "VIX":           "Global financial stress (VIX)",
+    "UST10Y":        "US long-term interest rate (10Y Treasury)",
+    "DXY":           "US dollar strength (DXY)",
+    "YIELD_CURVE":   "US yield curve (10Y–2Y spread)",
+    "GSCPI":         "Global supply chain pressure",
+    "US_CPI":        "US inflation",
+    "US_GDP":        "US growth",
+    "c_sa":          "Domestic consumption",
+    "g_sa":          "Government spending",
+    "rm":            "Money supply / reserves",
+    "il":            "Domestic interest rate",
+    "tot":           "Terms of trade",
+    "act_eco_bra":   "Brazil economic activity",
+    "itcrm":         "Real effective exchange rate",
+    "rstar":         "Natural rate of interest (r*)",
+    "output gap":    "Output gap",
+    "real rate gap": "Real rate gap",
+    "cpi_exp":       "Inflation expectations",
+    "er_yoy":        "Exchange rate (YoY change)",
+    "z":             "Domestic activity index",
+    "g":             "GDP",
+    "regime_milei":  "Milei administration (from Dec 2023)",
+    "regime_covid":  "COVID disruption (from Mar 2020)",
+    "regime_macri":  "Macri liberalization (from Dec 2015)",
 }
 
 
@@ -53,9 +60,13 @@ def _display_fcs(r):
     return r.get("fcs", {})
 
 
-def _headline_name(r, headline_pref):
-    """Forecast to feature as the headline ("best" individual or "ensemble")."""
-    if headline_pref == "ensemble" and "ensemble" in r.get("fcs", {}):
+def _headline_name(r):
+    """The one forecast we show: the average of every model that beat naive_seasonal
+    and passed the degeneracy/deflation checks (ensemble.py builds this as "ensemble"
+    even when only one model qualifies, in which case it IS that model — so there is
+    no separate "best individual" concept left to track). Falls back to naive_seasonal
+    when nothing qualified."""
+    if "ensemble" in r.get("fcs", {}):
         return "ensemble"
     return r["best_model"]
 
@@ -92,41 +103,57 @@ def _coef_stars(p):
 
 # --------------------------------------------------------------------- panels
 
-def _leaderboard_html(leaderboard):
+def _leaderboard_html(leaderboard, excluded=None):
+    """Model | RMSE | Skill | vs-naive significance — only models that beat
+    naive_seasonal, plus naive_seasonal itself (baseline) and ensemble if present.
+    Losing models are noise in a presentation table; the full leaderboard is
+    still in the Excel dump for anyone who wants it.
+
+    A model can post a winning rolling-origin RMSE here and still not appear
+    as best/ensemble — its full-series refit collapsed (RF leaf-exhaustion) or
+    extrapolated into sustained deflation. `excluded` carries that reason so
+    the table doesn't silently look wrong ("why isn't the lowest-RMSE model used?")."""
+    excluded = excluded or {}
+    naive_rmse = leaderboard["rmse_yoy_pp"].get("naive_seasonal", np.inf)
+    keep = [name for name in leaderboard.index
+            if name in ("naive_seasonal", "ensemble")
+            or leaderboard.loc[name, "rmse_yoy_pp"] < naive_rmse]
+
     rows = []
-    for name, r in leaderboard.iterrows():
-        u2 = r.get("theil_u2")
+    for name in keep:
+        r = leaderboard.loc[name]
         skill = r.get("skill_score")
         dm_p = r.get("dm_pvalue")
 
-        # Colour the skill score cell
         if isinstance(skill, (int, float)) and not np.isnan(skill):
             skill_css = "good" if skill > 0 else "bad"
             skill_html = f'<span class="{skill_css}">{_fmt(skill * 100, 1)}%</span>'
         else:
             skill_html = "—"
 
-        # DM significance flag
-        if isinstance(dm_p, (int, float)) and not np.isnan(dm_p):
-            dm_html = f'{_fmt(dm_p, 3)} {"<b>*</b>" if dm_p < 0.05 else ""}'
+        reason = excluded.get(name)
+        if reason:
+            dm_html = f'<span class="bad small" title="{reason}">excluded — {reason}</span>'
+        elif isinstance(dm_p, (int, float)) and not np.isnan(dm_p):
+            sig = dm_p < 0.05
+            dm_html = (f'<span class="good small">significant (p={dm_p:.3f})</span>' if sig
+                       else f'<span class="muted small">not significant (p={dm_p:.3f})</span>')
         else:
-            dm_html = "—"
+            dm_html = '<span class="muted small">—</span>'
 
+        label = f"<b>{name}</b>" if name in ("ensemble",) else name
         rows.append(
-            f"<tr><td>{name}</td>"
+            f"<tr{' class=\"muted\"' if reason else ''}><td>{label}</td>"
             f"<td>{_fmt(r.get('rmse_yoy_pp'))}</td>"
-            f"<td>{_fmt(r.get('mae_yoy_pp'))}</td>"
-            f"<td>{_fmt(u2, 3)}</td>"
             f"<td>{skill_html}</td>"
             f"<td>{dm_html}</td></tr>"
         )
 
     return (
         '<table class="lb"><thead><tr>'
-        '<th>Model</th><th>RMSE</th><th>MAE</th>'
-        '<th title="RMSE_model / RMSE_naive. <1 means better than naive seasonal.">Theil U2</th>'
-        '<th title="1 - Theil U2. Positive means model beats naive.">Skill</th>'
-        '<th title="Diebold-Mariano test vs naive. p<0.05 = significantly different accuracy.">DM p-val</th>'
+        '<th>Model</th><th>RMSE</th>'
+        '<th title="1 - RMSE_model/RMSE_naive, as a percent. Positive means model beats naive seasonal.">Skill</th>'
+        '<th title="Diebold-Mariano test vs naive_seasonal. Significant means the RMSE edge is statistically real, not noise.">vs naive</th>'
         '</tr></thead><tbody>' + "".join(rows) + '</tbody></table>'
     )
 
@@ -218,71 +245,6 @@ def _driver_consensus_html(r):
     )
 
 
-def _narrative_html(r, target_lbl, headline_pref="best"):
-    """One-paragraph auto-generated summary of the forecast and its drivers."""
-    headline = _headline_name(r, headline_pref)
-    hd_fc = _display_fcs(r).get(headline)
-    if hd_fc is None:
-        return ""
-
-    fc_start = float(hd_fc.iloc[0])
-    fc_end   = float(hd_fc.iloc[-1])
-    delta = fc_end - fc_start
-    if delta > 0.5:
-        direction = f"<b>rise from {fc_start:.1f}% to {fc_end:.1f}%</b>"
-    elif delta < -0.5:
-        direction = f"<b>fall from {fc_start:.1f}% to {fc_end:.1f}%</b>"
-    else:
-        direction = f"<b>remain near {fc_start:.1f}%</b>"
-
-    if target_lbl == "cpi_yoy":
-        metric, period_unit = "inflation", "months"
-    else:
-        metric, period_unit = "GDP growth", "quarters"
-
-    if headline == "ensemble":
-        members = r.get("ensemble_members", [])
-        headline_label = f"ensemble of {', '.join(members)}" if members else "ensemble"
-    else:
-        headline_label = f"best model: {headline}"
-    parts = [f"<b>{r['country']}</b>'s {metric} is forecast to {direction} over the next "
-             f"{len(hd_fc)} {period_unit} ({headline_label})."]
-
-    sarimax = r.get("sarimax") or {}
-    sig_drivers = [(n, c, p) for n, c, p in sarimax.get("exog_coefs", []) if p < 0.10]
-    sig_drivers.sort(key=lambda x: x[2])
-
-    rf_exog = sorted([(k, v) for k, v in (r.get("rf_importances") or {}).items()
-                      if k != "target_lags"], key=lambda x: -x[1])
-
-    if sig_drivers:
-        n, c, p = sig_drivers[0]
-        sign_word = "raises" if c > 0 else "lowers"
-        parts.append(f"SARIMAX identifies <b>{n}</b> as the strongest linear driver "
-                     f"(coef {c:+.2f}, p={p:.3f}); each unit increase {sign_word} {metric}.")
-
-    if rf_exog:
-        top_var, top_imp = rf_exog[0]
-        share = (top_imp / sum(v for _, v in rf_exog)) * 100
-        parts.append(f"RandomForest's top exogenous variable is <b>{top_var}</b> "
-                     f"({share:.0f}% of exogenous importance).")
-
-    # Diagnostic caveats
-    diag = r.get("sarimax") or {}
-    flags = []
-    if diag.get("converged") is False:
-        flags.append("SARIMAX did not converge")
-    if diag.get("jb_pvalue") is not None and diag["jb_pvalue"] < 0.05:
-        flags.append("non-normal residuals")
-    if diag.get("arch_pvalue") is not None and diag["arch_pvalue"] < 0.05:
-        flags.append("volatility clustering")
-    if flags:
-        parts.append(f'<span class="muted">Caveats: {", ".join(flags)} — '
-                     f'see diagnostics panel.</span>')
-
-    return f'<p class="narrative">{" ".join(parts)}</p>'
-
-
 def _coef_table_html(diag):
     if diag is None or not (diag["arma_coefs"] or diag["exog_coefs"]):
         return '<p class="muted">No coefficient table available.</p>'
@@ -303,68 +265,51 @@ def _coef_table_html(diag):
     return section("AR / MA", diag["arma_coefs"]) + section("Exogenous drivers", diag["exog_coefs"])
 
 
-def _annual_cards_html(r, headline_pref="best"):
+def _annual_cards_html(r, weo_country=None):
     annual = r.get("annual")
     if annual is None:
         return ""
-    headline = _headline_name(r, headline_pref)
+    headline = _headline_name(r)
     cards = []
     for yr in (2025, 2026, 2027):
         hd_row = annual.loc[headline] if headline in annual.index else None
         v = hd_row.get(yr) if hd_row is not None else None
+        imf_v = (weo_country or {}).get(yr)
+        imf_line = (
+            f'<div class="kpi-imf">IMF WEO: {_fmt(imf_v, 1)}%</div>'
+            if imf_v is not None else ""
+        )
         cards.append(
             f'<div class="kpi"><div class="kpi-year">{yr}</div>'
             f'<div class="kpi-val">{_fmt(v, 2)}%</div>'
-            f'<div class="kpi-sub">avg YoY ({headline})</div></div>'
+            f'<div class="kpi-sub">avg YoY ({headline})</div>'
+            f'{imf_line}</div>'
         )
     return f'<div class="kpi-row">{"".join(cards)}</div>'
 
 
 def _forecast_values_html(r):
-    """Best-model and ensemble monthly forecasts with bootstrap 95% CIs."""
+    """Best-model and ensemble monthly forecasts."""
     best = r["best_model"]
     display = _display_fcs(r)
     best_fc = display.get(best)
     ens_fc  = display.get("ensemble")
-    residuals = r.get("test_residuals", {})
 
     if best_fc is None:
         return '<p class="muted">No forecast available.</p>'
 
-    best_lo, best_hi = bootstrap_ci(best_fc, residuals.get(best))
-    if ens_fc is not None:
-        ens_lo, ens_hi = bootstrap_ci(ens_fc, residuals.get("ensemble"))
-    else:
-        ens_lo, ens_hi = None, None
-
     rows = []
     for i, d in enumerate(best_fc.index):
-        b  = best_fc.iloc[i]
-        bl = best_lo[i] if best_lo is not None else np.nan
-        bh = best_hi[i] if best_hi is not None else np.nan
+        b = best_fc.iloc[i]
         if ens_fc is not None:
-            e  = ens_fc.iloc[i] if i < len(ens_fc) else np.nan
-            el = ens_lo[i]      if ens_lo is not None and i < len(ens_lo) else np.nan
-            eh = ens_hi[i]      if ens_hi is not None and i < len(ens_hi) else np.nan
-            ens_cells = f"<td>{_fmt(e)}</td><td>{_fmt(el)}</td><td>{_fmt(eh)}</td>"
+            e = ens_fc.iloc[i] if i < len(ens_fc) else np.nan
+            ens_cell = f"<td>{_fmt(e)}</td>"
         else:
-            ens_cells = '<td colspan="3" class="muted">—</td>'
-        rows.append(
-            f"<tr><td>{d:%Y-%m}</td>"
-            f"<td>{_fmt(b)}</td><td>{_fmt(bl)}</td><td>{_fmt(bh)}</td>"
-            f"{ens_cells}</tr>"
-        )
+            ens_cell = '<td class="muted">—</td>'
+        rows.append(f"<tr><td>{d:%Y-%m}</td><td>{_fmt(b)}</td>{ens_cell}</tr>")
 
     header = (
-        '<tr>'
-        '<th rowspan="2">Month</th>'
-        f'<th colspan="3">Best ({best})</th>'
-        '<th colspan="3">Ensemble</th>'
-        '</tr>'
-        '<tr>'
-        '<th>Forecast</th><th>Lower 95% CI</th><th>Upper 95% CI</th>'
-        '<th>Forecast</th><th>Lower 95% CI</th><th>Upper 95% CI</th>'
-        '</tr>'
+        f'<tr><th>Month</th><th>Best ({best})</th><th>Ensemble</th></tr>'
     )
     return f'<table class="fc"><thead>{header}</thead><tbody>{"".join(rows)}</tbody></table>'
 
@@ -382,29 +327,8 @@ def _chart_html(r, target_lbl, target_value=None):
         log_gdp=r.get("log_gdp"),
         ensemble_key="ensemble",
         history_months=36,
+        errors_by_h=r.get("errors_by_h"),
     )
-
-    best = r["best_model"]
-    display = _display_fcs(r)  # YoY for GDP, qoq pct or YoY for CPI
-    best_fc = display.get(best)
-    ens_fc  = display.get("ensemble")
-    residuals = r.get("test_residuals", {})
-
-    def add_band(point_fc, model_name, color):
-        if point_fc is None:
-            return
-        lo, hi = bootstrap_ci(point_fc, residuals.get(model_name))
-        if lo is None:
-            return
-        fig.add_trace(go.Scatter(x=point_fc.index, y=hi, line=dict(width=0),
-                                 showlegend=False, hoverinfo="skip"))
-        fig.add_trace(go.Scatter(x=point_fc.index, y=lo, line=dict(width=0),
-                                 fill="tonexty", fillcolor=color,
-                                 showlegend=False, hoverinfo="skip"))
-
-    add_band(best_fc, best, "rgba(214, 39, 40, 0.15)")
-    if ens_fc is not None:
-        add_band(ens_fc, "ensemble", "rgba(31, 119, 180, 0.15)")
 
     if target_value is not None:
         label = "target" if target_lbl == "cpi_yoy" else "potential"
@@ -418,35 +342,28 @@ def _chart_html(r, target_lbl, target_value=None):
     return fig.to_html(include_plotlyjs=False, full_html=False, div_id=f"chart_{r['country']}")
 
 
-def _country_section_html(r, target_lbl, target_value=None, headline_pref="best"):
+def _country_section_html(r, target_lbl, target_value=None, weo=None):
     c = r["country"]
-    best = r["best_model"]
-    headline = _headline_name(r, headline_pref)
+    headline = _headline_name(r)
     members = r.get("ensemble_members", [])
-    if "ensemble" in r["fcs"] and members:
-        ens_label = "ensemble of " + ", ".join(members)
-    elif "ensemble" in r["fcs"]:
-        ens_label = "ensemble"
+    if headline == "ensemble" and len(members) > 1:
+        subtitle = f"Forecast: <b>ensemble</b> of {', '.join(members)}"
+    elif headline == "ensemble" and members:
+        subtitle = f"Forecast: <b>{members[0]}</b>"
     else:
-        ens_label = "no ensemble (no model beat naive_seasonal)"
-
-    if headline == "ensemble":
-        subtitle = f"Headline: <b>ensemble</b> · best individual: {best}"
-    else:
-        subtitle = f"Best: <b>{best}</b> · {ens_label}"
+        subtitle = f"Forecast: <b>naive_seasonal</b> (no model beat naive)"
 
     return f'''
 <section id="{c}" class="country">
   <h2>{c} <span class="subtitle">{subtitle}</span></h2>
-  {_narrative_html(r, target_lbl, headline_pref)}
-  {_annual_cards_html(r, headline_pref)}
+  {_annual_cards_html(r, weo_country=(weo or {}).get(c))}
   <div class="grid">
     <div class="col">
       <div class="panel"><h3>Forecast</h3>{_chart_html(r, target_lbl, target_value)}</div>
       <div class="panel"><h3>Forecast values</h3>{_forecast_values_html(r)}</div>
     </div>
     <div class="col">
-      <div class="panel"><h3>Model leaderboard</h3>{_leaderboard_html(r["leaderboard"])}</div>
+      <div class="panel"><h3>Model leaderboard</h3>{_leaderboard_html(r["leaderboard"], r.get("excluded"))}</div>
       <div class="panel"><h3>Drivers — SARIMAX coef vs RandomForest importance</h3>{_driver_consensus_html(r)}</div>
       <div class="panel"><h3>Residual diagnostics (SARIMAX only)</h3>{_diagnostics_html(r.get("sarimax"))}</div>
     </div>
@@ -495,6 +412,7 @@ table.fc th { background: #fafbfc; font-weight: 600; }
 .kpi-year { font-size: 12px; color: var(--muted); text-transform: uppercase; }
 .kpi-val  { font-size: 28px; font-weight: 600; line-height: 1.2; }
 .kpi-sub  { font-size: 11px; color: var(--muted); }
+.kpi-imf  { font-size: 11px; color: #888; margin-top: 3px; border-top: 1px solid #e8e8e8; padding-top: 3px; }
 table.lb, table.coef { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.lb th, table.lb td, table.coef th, table.coef td {
     padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--bd); }
@@ -526,23 +444,81 @@ table.exec-table td a:hover { text-decoration: underline; }
 """
 
 
-def _executive_summary_html(results, targets, target_lbl, headline_pref="best"):
-    """One-row-per-country table: headline forecast direction + skill + flags."""
+def _weo_comparison_chart_html(results, weo, target_lbl):
+    """Grouped bar chart: our annual forecast vs IMF WEO, for 2026 and 2027.
+    Replaces a wall-of-numbers table with something scannable at a glance."""
+    if not weo:
+        return ""
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    rows = []
+    for c in sorted(results.keys()):
+        r = results.get(c)
+        if r is None:
+            continue
+        headline = _headline_name(r)
+        hd_fc = _display_fcs(r).get(headline)
+        if hd_fc is None:
+            continue
+        weo_c = weo.get(c, {})
+        ours_26 = _annual_avg(r.get("history"), hd_fc, 2026)
+        ours_27 = _annual_avg(r.get("history"), hd_fc, 2027)
+        weo_26, weo_27 = weo_c.get(2026), weo_c.get(2027)
+        if ours_26 is None and ours_27 is None:
+            continue
+        rows.append((c, ours_26, weo_26, ours_27, weo_27))
+
+    if not rows:
+        return ""
+
+    codes   = [x[0] for x in rows]
+    ours_26 = [x[1] for x in rows]
+    weo_26  = [x[2] for x in rows]
+    ours_27 = [x[3] for x in rows]
+    weo_27  = [x[4] for x in rows]
+
+    fig = make_subplots(rows=2, cols=1, subplot_titles=("2026", "2027"), vertical_spacing=0.15)
+    fig.add_trace(go.Bar(x=codes, y=ours_26, name="Our forecast", marker_color="#2c3e50",
+                          legendgroup="ours", showlegend=True), row=1, col=1)
+    fig.add_trace(go.Bar(x=codes, y=weo_26, name="IMF WEO", marker_color="#95a5a6",
+                          legendgroup="weo", showlegend=True), row=1, col=1)
+    fig.add_trace(go.Bar(x=codes, y=ours_27, name="Our forecast", marker_color="#2c3e50",
+                          legendgroup="ours", showlegend=False), row=2, col=1)
+    fig.add_trace(go.Bar(x=codes, y=weo_27, name="IMF WEO", marker_color="#95a5a6",
+                          legendgroup="weo", showlegend=False), row=2, col=1)
+    fig.update_layout(height=620, barmode="group", template="plotly_white",
+                       margin=dict(l=40, r=20, t=40, b=40),
+                       legend=dict(orientation="h", y=1.06))
+    fig.update_yaxes(title_text="CPI YoY %", row=1, col=1)
+    fig.update_yaxes(title_text="CPI YoY %", row=2, col=1)
+
+    chart = fig.to_html(include_plotlyjs=False, full_html=False, div_id="weo_comparison_chart")
+    return f'<div class="panel" style="grid-column:1/-1"><h3>Our forecast vs IMF WEO</h3>{chart}</div>'
+
+
+def _annual_avg(history, fc, year):
+    """Mean of actual+forecast values falling in `year` (actual takes precedence)."""
+    parts = [s for s in (history, fc) if s is not None and len(s) > 0]
+    if not parts:
+        return None
+    combined = pd.concat(parts)
+    combined = combined[~combined.index.duplicated(keep="first")]
+    vals = combined[combined.index.year == year]
+    return float(vals.mean()) if len(vals) > 0 else None
+
+
+def _executive_summary_html(results, targets, target_lbl, weo=None):
+    """One-row-per-country table: headline forecast + annual values vs IMF WEO + flags."""
     metric = "CPI YoY" if target_lbl == "cpi_yoy" else "GDP YoY"
     rows = []
     for c, r in results.items():
         if r is None:
             continue
-        headline = _headline_name(r, headline_pref)
+        headline = _headline_name(r)
         hd_fc = _display_fcs(r).get(headline)
         if hd_fc is None:
             continue
-        best = r["best_model"]
-
-        fc_start, fc_end = float(hd_fc.iloc[0]), float(hd_fc.iloc[-1])
-        delta = fc_end - fc_start
-        arrow = "↑" if delta > 0.3 else "↓" if delta < -0.3 else "→"
-        arrow_color = "bad" if delta > 0.3 else "good" if delta < -0.3 else ""
 
         lb = r["leaderboard"]
         skill = lb["skill_score"].get(headline, np.nan) if "skill_score" in lb.columns else np.nan
@@ -558,31 +534,35 @@ def _executive_summary_html(results, targets, target_lbl, headline_pref="best"):
         flag_html = (f'<span class="bad small">{", ".join(bad_flags)}</span>'
                      if bad_flags else '<span class="good small">clean</span>')
 
-        target = targets.get(c)
-        vs_target = ""
-        if target is not None and target_lbl == "cpi_yoy":
-            if fc_end > target + 1: vs_target = '<span class="bad">above target</span>'
-            elif fc_end < target - 1: vs_target = '<span class="bad">below target</span>'
-            else: vs_target = '<span class="good">near target</span>'
+        # Our annual averages (actual+forecast blend) next to IMF WEO, same years
+        weo_c = (weo or {}).get(c, {})
+        history = r.get("history")
+        annual_cells = ""
+        for yr in (2025, 2026, 2027):
+            ours = _annual_avg(history, hd_fc, yr)
+            imf  = weo_c.get(yr)
+            ours_html = f'{ours:.1f}%' if ours is not None else '—'
+            imf_html  = f'<span class="muted small">WEO {imf:.1f}%</span>' if imf is not None else ''
+            annual_cells += f'<td>{ours_html} {imf_html}</td>'
 
         rows.append(
             f'<tr><td><a href="#{c}"><b>{c}</b></a></td>'
             f'<td>{headline}</td>'
-            f'<td>{fc_start:.1f}% <span class="{arrow_color}">{arrow}</span> {fc_end:.1f}%</td>'
+            f'{annual_cells}'
             f'<td>{skill_html}</td>'
-            f'<td>{vs_target}</td>'
             f'<td>{flag_html}</td></tr>'
         )
 
-    target_col = '<th>vs target</th>' if target_lbl == "cpi_yoy" else '<th>vs potential</th>'
     return f'''
-<section class="exec">
-  <h2>Executive summary — {metric} forecasts</h2>
+<section class="exec" id="exec">
+  <h2>Country summary — {metric} forecasts</h2>
   <table class="lb exec-table">
     <thead><tr>
-      <th>Country</th><th>Headline</th><th>12-period forecast</th>
+      <th>Country</th><th>Headline</th>
+      <th title="Our annual average forecast, with IMF WEO underneath for comparison">2025</th>
+      <th title="Our annual average forecast, with IMF WEO underneath for comparison">2026</th>
+      <th title="Our annual average forecast, with IMF WEO underneath for comparison">2027</th>
       <th title="1 - RMSE_model/RMSE_naive. >0 means model beats naive seasonal.">Skill</th>
-      {target_col}
       <th title="Compact red-flag indicator: conv = convergence failure, JB = non-normal residuals, ARCH = volatility clustering">Diagnostics</th>
     </tr></thead>
     <tbody>{"".join(rows)}</tbody>
@@ -591,25 +571,223 @@ def _executive_summary_html(results, targets, target_lbl, headline_pref="best"):
 '''
 
 
-def build_html_report(results, config, output_path):
-    """Render one HTML file containing one section per country."""
+def _regional_section_html(region_results, target_lbl, weo=None):
+    """Top-of-report summary: cross-country MEDIAN forecast per region.
+
+    Returns (section_html, nav_link_html).  Empty strings if no regions.
+    """
+    if not region_results:
+        return "", ""
+    import plotly.graph_objects as go
+
+    metric = "GDP YoY (%)" if target_lbl == "gdp_yoy" else "CPI YoY (%)"
+
+    series_by_region = {reg: rr["median"] for reg, rr in region_results.items()
+                        if rr.get("median") is not None and len(rr["median"])}
+    if not series_by_region:
+        return "", ""
+
+    # Forecast years are derived from the data, never hardcoded.
+    years = sorted({int(y) for rr in region_results.values()
+                    for y in rr["annual"].index})
+    head_years = "".join(f"<th>{y}</th>" for y in years)
+
+    rows = []
+    for reg, rr in region_results.items():
+        ann = rr["annual"]
+        cells = ""
+        for y in years:
+            if y in ann.index:
+                med, n_y = ann.loc[y, "median"], int(ann.loc[y, "n"])
+                cells += f'<td title="{n_y} countries">{_fmt(med, 2)}</td>'
+            else:
+                cells += '<td class="muted">—</td>'
+        n = len(rr["countries"])
+        n_naive = sum(1 for mk in rr.get("model_used", {}).values()
+                      if mk == "naive_seasonal")
+        note = f' <span class="muted small">{n_naive} naive</span>' if n_naive else ""
+        rows.append(f'<tr><td><b>{reg}</b>{note}</td><td>{n}</td>{cells}</tr>')
+
+        # IMF WEO regional median row
+        if weo:
+            imf_cells = ""
+            for y in years:
+                country_vals = [
+                    weo[c][y] for c in rr["countries"]
+                    if c in weo and y in weo[c]
+                ]
+                if country_vals:
+                    imf_med = float(np.median(country_vals))
+                    imf_n   = len(country_vals)
+                    imf_cells += f'<td title="IMF WEO median of {imf_n} countries" style="color:#777;font-size:12px">{_fmt(imf_med, 1)}</td>'
+                else:
+                    imf_cells += '<td class="muted">—</td>'
+            rows.append(
+                f'<tr style="background:#f9f9f9">'
+                f'<td style="color:#777;padding-left:16px;font-size:12px">└ IMF WEO</td>'
+                f'<td class="muted" style="font-size:12px">{len(country_vals) if country_vals else "—"}</td>'
+                f'{imf_cells}</tr>'
+            )
+    table = (
+        '<table class="lb"><thead><tr><th>Region</th>'
+        '<th title="countries contributing a forecast">n</th>'
+        f'{head_years}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    )
+
+    fig = go.Figure()
+    for reg, s in series_by_region.items():
+        fig.add_trace(go.Scatter(x=s.index, y=s.values, name=reg,
+                                 mode="lines+markers", marker=dict(size=5)))
+    fig.add_hline(y=0, line=dict(color="gray", width=0.5))
+
+    # Shade the ragged transition zone where the regional panel mixes actual
+    # data (countries still reporting) and forecast (countries whose data has
+    # ended) — countries' last-actual dates span ~Dec-Mar, not a single cutover.
+    starts = [rr["fc_start_range"] for rr in region_results.values() if rr.get("fc_start_range")]
+    if starts:
+        zone_lo = min(s for s, _ in starts)
+        zone_hi = max(e for _, e in starts)
+        fig.add_vrect(x0=zone_lo, x1=zone_hi, fillcolor="gray", opacity=0.08, line_width=0,
+                      annotation_text="actual → forecast transition", annotation_position="top left",
+                      annotation_font=dict(size=10, color="#888"))
+
+    fig.update_layout(height=380, autosize=True, template="plotly_white",
+                      hovermode="x unified", margin=dict(t=40, b=30, l=50, r=20),
+                      legend=dict(orientation="h", y=1.14, x=0.5, xanchor="center"),
+                      yaxis_title=metric)
+    chart = fig.to_html(include_plotlyjs=False, full_html=False, div_id="regional_chart")
+
+    # Regional driver consensus panels
+    def _signal_cell(d):
+        """Raw-stat direction + significance cells (coef avg, sig fraction)."""
+        coef  = d["sx_avg_coef"]
+        n_sig = d["sx_sig_n"]
+        n_tot = d["sx_n"]
+        var   = d["variable"]
+        if var == "target_lags":
+            return '<td class="muted">—</td><td class="muted">—</td>'
+        if n_tot == 0 or np.isnan(coef):
+            return '<td class="muted">RF only</td><td class="muted">—</td>'
+        color = "#c0392b" if coef > 0 else "#27ae60"
+        sig_color = color if n_sig / n_tot >= 0.5 else "#e67e22" if n_sig > 0 else "#999"
+        return (f'<td><span style="color:{color};font-weight:600">{coef:+.3f}</span></td>'
+                f'<td style="color:{sig_color};font-size:12px">{n_sig}/{n_tot}</td>')
+
+    driver_panels = ""
+    for reg, rr in region_results.items():
+        drv = [d for d in rr.get("drivers", []) if d["rf_avg"] > 0 or d["sx_sig_n"] > 0]
+        if not drv:
+            continue
+
+        # persistence share — target_lags row
+        persist = next((d for d in drv if d["variable"] == "target_lags"), None)
+        persist_pct = persist["rf_avg"] * 100 if persist else 0
+
+        # external drivers only (exclude target_lags from the ranked table below)
+        external = [d for d in drv if d["variable"] != "target_lags"]
+        top_ext  = external[:6]
+
+        # persistence bar row
+        persist_bar_w = min(int(persist_pct * 1.2), 120)
+        persist_row = (
+            f'<tr style="background:#f8f8f8">'
+            f'<td><b>AR lags</b></td>'
+            f'<td><b>{persist_pct:.0f}%</b>'
+            f'<span class="bar" style="width:{persist_bar_w}px;background:#555"></span></td>'
+            f'<td class="muted">—</td>'
+            f'<td class="muted">—</td></tr>'
+        ) if persist else ""
+
+        # external driver rows
+        ext_rows = []
+        for d in top_ext:
+            var    = d["variable"]
+            desc   = _describe(var) or var
+            rf_pct = d["rf_avg"] * 100
+            bar_w  = min(int(rf_pct * 30), 90)
+            sig_cell = _signal_cell(d)
+            ext_rows.append(
+                f'<tr>'
+                f'<td>{desc}</td>'
+                f'<td>{rf_pct:.1f}%<span class="bar" style="width:{bar_w}px"></span></td>'
+                f'{sig_cell}</tr>'
+            )
+
+        table = (
+            '<table class="lb" style="font-size:13px"><thead><tr>'
+            '<th>Driver</th>'
+            '<th title="Random forest feature importance share">RF impt.</th>'
+            '<th title="Average SARIMAX coefficient across countries">Coef. (avg)</th>'
+            '<th title="Countries where coefficient is significant / countries tested">sig. (n/N)</th>'
+            f'</tr></thead><tbody>{persist_row}{"".join(ext_rows)}</tbody></table>'
+        )
+        driver_panels += (
+            f'<div class="panel">'
+            f'<h3>{reg} — Inflation drivers</h3>'
+            f'{table}</div>'
+        )
+
+    driver_section = f'<div class="grid">{driver_panels}</div>' if driver_panels else ""
+
+    # Monthly forecast table — all regions side by side
+    all_dates = sorted({d for rr in region_results.values()
+                        if rr.get("median") is not None
+                        for d in rr["median"].index})
+    if all_dates:
+        reg_names = list(region_results.keys())
+        monthly_header = "<tr><th>Month</th>" + "".join(f"<th>{r}</th>" for r in reg_names) + "</tr>"
+        monthly_rows = []
+        for d in all_dates:
+            cells = ""
+            for reg in reg_names:
+                s = region_results[reg].get("median")
+                v = s.get(d) if s is not None and d in s.index else None
+                cells += f"<td>{_fmt(v)}</td>" if v is not None and not (isinstance(v, float) and np.isnan(v)) else '<td class="muted">—</td>'
+            monthly_rows.append(f"<tr><td>{d:%Y-%m}</td>{cells}</tr>")
+        monthly_table = (
+            f'<table class="fc"><thead>{monthly_header}</thead>'
+            f'<tbody>{"".join(monthly_rows)}</tbody></table>'
+        )
+        monthly_panel = f'<div class="panel" style="grid-column:1/-1"><h3>Monthly median by region — history + forecast (CPI YoY %)</h3>{monthly_table}</div>'
+    else:
+        monthly_panel = ""
+
+    section = f'''
+<section class="exec" id="regions">
+  <h2>Regional median — history + forecast — {metric}</h2>
+  <div class="grid">
+    <div class="panel"><h3>Annual median by region</h3>{table}</div>
+    <div class="panel"><h3>Median: history + forecast</h3>{chart}</div>
+    {monthly_panel}
+  </div>
+  {driver_section}
+</section>'''
+    return section, '<a href="#regions">Regional medians</a>'
+
+
+def build_html_report(results, config, output_path, region_results=None, weo=None):
+    """Render one HTML file: regional medians at the top, then per-country."""
     target_lbl = config["target"]["label"]
     metric_name = "GDP YoY growth" if target_lbl == "gdp_yoy" else "CPI YoY inflation"
 
     countries = [c for c, r in results.items() if r is not None]
-    nav_links = "".join(
-        f'<a href="#{c}">{c}</a>' for c in countries
+
+    region_section, region_nav = _regional_section_html(region_results or {}, target_lbl, weo=weo)
+
+    nav_links = (
+        '<h4>Summary</h4>' + region_nav + '<a href="#exec">Country summary</a>'
+        + '<h4>Countries</h4>'
+        + "".join(f'<a href="#{c}">{c}</a>' for c in countries)
     )
 
     # `country_target` works for both: CPI = central-bank inflation target,
     # GDP = potential / trend growth benchmark.  Falls back to legacy
     # `inflation_target` key for back-compat.
     targets = (config.get("country_target") or config.get("inflation_target") or {})
-    headline_pref = config.get("headline_model", "best")
     sections = "".join(
         _country_section_html(results[c], target_lbl,
                               target_value=targets.get(c),
-                              headline_pref=headline_pref)
+                              weo=weo)
         for c in countries
     )
 
@@ -628,11 +806,12 @@ def build_html_report(results, config, output_path):
 </header>
 <div class="layout">
   <nav class="side">
-    <h4>Countries</h4>
     {nav_links}
   </nav>
   <main>
-    {_executive_summary_html(results, targets, target_lbl, headline_pref)}
+    {region_section}
+    {_weo_comparison_chart_html(results, weo, target_lbl)}
+    {_executive_summary_html(results, targets, target_lbl, weo=weo)}
     {sections}
   </main>
 </div>

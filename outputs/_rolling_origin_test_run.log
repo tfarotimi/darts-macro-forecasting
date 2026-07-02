@@ -1,0 +1,1724 @@
+C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py:207: FutureWarning:
+
+'Q' is deprecated and will be removed in a future version, please use 'QE' instead.
+
+C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py:207: FutureWarning:
+
+'Q' is deprecated and will be removed in a future version, please use 'QE' instead.
+
+C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py:207: FutureWarning:
+
+'Q' is deprecated and will be removed in a future version, please use 'QE' instead.
+
+C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py:207: FutureWarning:
+
+'Q' is deprecated and will be removed in a future version, please use 'QE' instead.
+
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\tsa\statespace\sarimax.py:966: UserWarning:
+
+Non-stationary starting autoregressive parameters found. Using zeros as starting parameters.
+
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\tsa\statespace\sarimax.py:978: UserWarning:
+
+Non-invertible starting MA parameters found. Using zeros as starting parameters.
+
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\base\model.py:607: ConvergenceWarning:
+
+Maximum Likelihood optimization failed to converge. Check mle_retvals
+
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\base\model.py:607: ConvergenceWarning:
+
+Maximum Likelihood optimization failed to converge. Check mle_retvals
+
+importing libraries and modules...
+***** LOADING CONFIG FILE *****
+
+ ===== Running ARG =====
+  loading ARG
+0
+0
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE', 'c_sa', 'g_sa', 'rm', 'act_eco_bra', 'il', 'tot', 'itcrm', 'regime_milei', 'regime_covid', 'regime_macri']
+    [VIF] dropping itcrm (VIF=80.8)
+    [VIF] dropping VIX (VIF=17.8)
+    [VIF] dropping regime_macri (VIF=6.5)
+    [VIF] dropping rm (VIF=6.4)
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'UST10Y', 'DXY', 'YIELD_CURVE', 'c_sa', 'g_sa', 'act_eco_bra', 'il', 'tot', 'regime_milei', 'regime_covid']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'UST10Y', 'DXY', 'YIELD_CURVE', 'c_sa', 'g_sa', 'act_eco_bra', 'il', 'tot', 'regime_milei', 'regime_covid']
+  [pval] dropping FEDFUNDS (p=0.419)
+  [pval] dropping POILBREUSDM (p=0.572)
+  [pval] dropping PFOODINDEXM (p=0.998)
+  [pval] dropping UST10Y (p=0.251)
+  [pval] dropping DXY (p=0.474)
+  [pval] dropping c_sa (p=0.110)
+  [pval] dropping g_sa (p=0.308)
+  [pval] dropping act_eco_bra (p=0.871)
+  [pval] dropping il (p=0.866)
+  [pval] dropping tot (p=0.131)
+  [pval] dropping regime_milei (p=0.807)
+  [pval] remainder: ['YIELD_CURVE', 'regime_covid']
+['YIELD_CURVE', 'regime_covid']
+0
+0
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE', 'c_sa', 'g_sa', 'rm', 'act_eco_bra', 'il', 'tot', 'itcrm', 'regime_milei', 'regime_covid', 'regime_macri']
+exog_cols ['YIELD_CURVE', 'regime_covid']
+  [rolling-origin] 4 window(s), train sizes [15, 23, 31, 39]
+0
+0
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE', 'c_sa', 'g_sa', 'rm', 'act_eco_bra', 'il', 'tot', 'itcrm', 'regime_milei', 'regime_covid', 'regime_macri']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'UST10Y', 'DXY', 'YIELD_CURVE', 'c_sa', 'g_sa', 'act_eco_bra', 'il', 'tot', 'regime_milei', 'regime_covid']
+0
+0
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE', 'c_sa', 'g_sa', 'rm', 'act_eco_bra', 'il', 'tot', 'itcrm', 'regime_milei', 'regime_covid', 'regime_macri']
+exog_cols ['YIELD_CURVE', 'regime_covid']
+
+  --- SARIMAX summary for ARG ---
+
+  order : ARIMA(1,0,1)  |  n=47  |  AIC=-187.9  BIC=-176.8
+  LB(Q) p=0.418  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- AR/MA ---
+    ar.L1      +0.5560  **
+    ma.L1      -0.9984  
+  --- exog ---
+    YIELD_CURVE    +0.0084  
+    regime_covid   +0.0170  
+
+
+=========FORECASTED YOY AVERAGES FOR ARG==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    ARG     auto_arima          6.637599  4.41  2.80  3.88
+    ARG  random_forest          7.032206  4.41  2.30  2.54
+    ARG         linreg          7.331064  4.41 -0.69 -1.56
+    ARG          theta          8.287919  4.41  1.97  2.35
+    ARG            ets          8.301819  4.41  1.56  2.04
+    ARG   ao_benchmark          8.374264  4.41  2.10  2.17
+    ARG naive_seasonal          8.495906  4.41  2.17  2.17
+    ARG       ensemble          7.164580  4.41  1.58  1.83
+
+
+=========MODEL EVALUATION RESULTS FOR ARG=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    ARG     auto_arima     6.637599    5.007651
+    ARG  random_forest     7.032206    5.455454
+    ARG       ensemble     7.164580    5.630007
+    ARG         linreg     7.331064    5.417105
+    ARG          theta     8.287919    6.778765
+    ARG            ets     8.301819    6.440745
+    ARG   ao_benchmark     8.374264    6.942907
+    ARG naive_seasonal     8.495906    7.029265
+
+ ===== Running BOL =====
+  loading BOL
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.470)
+  [pval] dropping POILBREUSDM (p=0.201)
+  [pval] dropping PFOODINDEXM (p=0.904)
+  [pval] dropping VIX (p=0.511)
+  [pval] dropping UST10Y (p=0.854)
+  [pval] dropping DXY (p=0.724)
+  [pval] dropping YIELD_CURVE (p=0.561)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 2 window(s), train sizes [17, 25]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for BOL ---
+
+  order : ARIMA(0,0,1)  |  n=33  |  AIC=-69.5  BIC=-54.5
+  LB(Q) p=0.310  |  JB p=0.000  |  ARCH-LM p=0.979
+  --- AR/MA ---
+    ma.L1      -0.9958  
+  --- exog ---
+    FEDFUNDS       -0.0076  
+    POILBREUSDM    -0.0042  
+    PFOODINDEXM    +0.0036  
+    VIX            -0.0140  
+    UST10Y         +0.0245  *
+    DXY            -0.0186  
+    YIELD_CURVE    +0.0001  
+
+
+=========FORECASTED YOY AVERAGES FOR BOL==========
+country          model  rmse_yoy_pp_test  2025   2026   2027
+    BOL  random_forest          4.916542 -2.14  -2.53  -3.65
+    BOL            ets          6.942973  0.57   2.23   1.18
+    BOL          theta          8.405745  0.76   3.45   2.50
+    BOL     auto_arima         16.982735 -6.88 -11.12 -10.09
+    BOL   ao_benchmark         23.035779 -1.26  -0.08  -2.79
+    BOL naive_seasonal         24.783308 -2.59  -2.79  -2.79
+    BOL         linreg         46.693831  0.06   9.52   8.36
+    BOL       ensemble          6.004534 -2.03  -2.18  -2.64
+
+
+=========MODEL EVALUATION RESULTS FOR BOL=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    BOL  random_forest     4.916542    3.909788
+    BOL       ensemble     6.004534    4.975991
+    BOL            ets     6.942973    6.429948
+    BOL          theta     8.405745    7.873502
+    BOL     auto_arima    16.982735   12.820427
+    BOL   ao_benchmark    23.035779   17.069998
+    BOL naive_seasonal    24.783308   18.667180
+    BOL         linreg    46.693831   40.776383
+
+ ===== Running BRA =====
+  loading BRA
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping POILBREUSDM (p=0.818)
+  [pval] dropping PFOODINDEXM (p=0.796)
+  [pval] dropping VIX (p=0.737)
+  [pval] dropping UST10Y (p=0.124)
+  [pval] dropping DXY (p=0.466)
+  [pval] remainder: ['FEDFUNDS', 'YIELD_CURVE']
+['FEDFUNDS', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [40, 48, 56, 64, 72]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'YIELD_CURVE']
+
+  --- SARIMAX summary for BRA ---
+
+  order : ARIMA(0,0,0)  |  n=80  |  AIC=-411.6  BIC=-402.0
+  LB(Q) p=0.835  |  JB p=0.000  |  ARCH-LM p=0.012
+  --- exog ---
+    FEDFUNDS       +0.0056  
+    YIELD_CURVE    +0.0039  
+
+
+=========FORECASTED YOY AVERAGES FOR BRA==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    BRA  random_forest          3.569093   2.6  1.35  2.02
+    BRA     auto_arima          3.688243   2.6  2.31  3.12
+    BRA   ao_benchmark          3.750846   2.6  1.41  1.95
+    BRA naive_seasonal          3.767084   2.6  1.95  1.95
+    BRA          theta          3.783433   2.6  1.03  1.74
+    BRA            ets          4.220042   2.6  0.50  0.60
+    BRA         linreg         50.628604   2.6  2.25  3.37
+    BRA       ensemble          3.458460   2.6  1.83  2.57
+
+
+=========MODEL EVALUATION RESULTS FOR BRA=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    BRA       ensemble     3.458460    2.259148
+    BRA  random_forest     3.569093    2.416132
+    BRA     auto_arima     3.688243    2.527197
+    BRA   ao_benchmark     3.750846    2.461792
+    BRA naive_seasonal     3.767084    2.527999
+    BRA          theta     3.783433    2.747814
+    BRA            ets     4.220042    3.407106
+    BRA         linreg    50.628604   21.585289C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\arraylike.py:399: RuntimeWarning:
+
+overflow encountered in exp
+
+
+
+ ===== Running CHL =====
+  loading CHL
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.729)
+  [pval] dropping POILBREUSDM (p=0.682)
+  [pval] dropping PFOODINDEXM (p=0.618)
+  [pval] dropping VIX (p=0.410)
+  [pval] dropping UST10Y (p=0.956)
+  [pval] dropping DXY (p=0.888)
+  [pval] dropping YIELD_CURVE (p=0.418)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [40, 48, 56, 64, 72]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for CHL ---
+
+  order : ARIMA(0,0,0)  |  n=80  |  AIC=-379.7  BIC=-358.3
+  LB(Q) p=0.532  |  JB p=0.000  |  ARCH-LM p=0.563
+  --- exog ---
+    FEDFUNDS       +0.0030  
+    POILBREUSDM    -0.0051  
+    PFOODINDEXM    +0.0036  
+    VIX            -0.0042  
+    UST10Y         +0.0006  
+    DXY            -0.0011  
+    YIELD_CURVE    +0.0055  
+
+
+=========FORECASTED YOY AVERAGES FOR CHL==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    CHL  random_forest          4.723683   2.6  2.17  2.88
+    CHL     auto_arima          4.953765   2.6  2.32  2.83
+    CHL          theta          6.527869   2.6  1.47  1.54
+    CHL            ets          6.732863   2.6  1.11  1.22
+    CHL   ao_benchmark          7.192369   2.6  1.39  1.58
+    CHL naive_seasonal          7.389096   2.6  1.58  1.58
+    CHL         linreg         44.156937   2.6  0.75  2.72
+    CHL       ensemble          5.483000   2.6  1.77  2.11
+
+
+=========MODEL EVALUATION RESULTS FOR CHL=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    CHL  random_forest     4.723683    2.968097
+    CHL     auto_arima     4.953765    2.930269
+    CHL       ensemble     5.483000    2.968595
+    CHL          theta     6.527869    3.586006
+    CHL            ets     6.732863    3.555551
+    CHL   ao_benchmark     7.192369    4.565612
+    CHL naive_seasonal     7.389096    4.806023
+    CHL         linreg    44.156937   27.422552
+
+ ===== Running COL =====
+  loading COL
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.138)
+  [pval] dropping POILBREUSDM (p=0.759)
+  [pval] dropping PFOODINDEXM (p=0.216)
+  [pval] dropping VIX (p=0.540)
+  [pval] dropping UST10Y (p=0.255)
+  [pval] dropping DXY (p=0.308)
+  [pval] remainder: ['YIELD_CURVE']
+['YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [40, 48, 56, 64, 72]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['YIELD_CURVE']
+
+  --- SARIMAX summary for COL ---
+
+  order : ARIMA(1,0,1)  |  n=80  |  AIC=-350.9  BIC=-339.0
+  LB(Q) p=0.496  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- AR/MA ---
+    ar.L1      +0.5637  **
+    ma.L1      -0.8090  ***
+  --- exog ---
+    YIELD_CURVE    +0.0020  
+
+
+=========FORECASTED YOY AVERAGES FOR COL==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    COL          theta          5.157204  2.64  1.95  2.30
+    COL            ets          5.273012  2.64  1.51  1.54
+    COL  random_forest          5.429971  2.64  2.32  2.27
+    COL     auto_arima          5.504240  2.64  2.09  2.45
+    COL naive_seasonal          6.271373  2.64  2.22  2.22
+    COL   ao_benchmark          6.315987  2.64  2.20  2.22
+    COL       ensemble          5.157666  2.64  1.97  2.14
+
+
+=========MODEL EVALUATION RESULTS FOR COL=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    COL          theta     5.157204    2.708221
+    COL       ensemble     5.157666    2.669042
+    COL            ets     5.273012    2.850695
+    COL  random_forest     5.429971    3.218570
+    COL     auto_arima     5.504240    3.492203
+    COL naive_seasonal     6.271373    4.053515
+    COL   ao_benchmark     6.315987    4.109698
+    COL         linreg          NaN         NaN
+
+ ===== Running ECU =====
+  loading ECU
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.506)
+  [pval] dropping POILBREUSDM (p=0.577)
+  [pval] dropping PFOODINDEXM (p=0.513)
+  [pval] dropping VIX (p=0.404)
+  [pval] dropping UST10Y (p=0.437)
+  [pval] dropping DXY (p=0.878)
+  [pval] dropping YIELD_CURVE (p=0.156)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [40, 48, 56, 64, 72]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for ECU ---
+
+  order : ARIMA(0,0,0)  |  n=80  |  AIC=-347.1  BIC=-325.6
+  LB(Q) p=0.242  |  JB p=0.000  |  ARCH-LM p=0.940
+  --- exog ---
+    FEDFUNDS       +0.0043  
+    POILBREUSDM    -0.0071  
+    PFOODINDEXM    +0.0040  
+    VIX            -0.0045  
+    UST10Y         +0.0043  
+    DXY            +0.0008  
+    YIELD_CURVE    +0.0094  
+
+
+=========FORECASTED YOY AVERAGES FOR ECU==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    ECU  random_forest          5.517639  3.72  4.83  4.94
+    ECU     auto_arima          5.549639  3.72  3.42  2.56
+    ECU            ets          5.918224  3.72  2.28  0.90
+    ECU          theta          5.937298  3.72  3.23  2.19
+    ECU   ao_benchmark          6.649780  3.72  4.75  4.99
+    ECU naive_seasonal          6.922328  3.72  4.99  4.99
+    ECU         linreg        157.466667  3.72 -0.36  5.21
+    ECU       ensemble          5.594774  3.72  3.44  2.64
+
+
+=========MODEL EVALUATION RESULTS FOR ECU=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    ECU  random_forest     5.517639    3.845361
+    ECU     auto_arima     5.549639    3.545041
+    ECU       ensemble     5.594774    3.778264
+    ECU            ets     5.918224    4.124344
+    ECU          theta     5.937298    3.934976
+    ECU   ao_benchmark     6.649780    4.848675
+    ECU naive_seasonal     6.922328    5.285347
+    ECU         linreg   157.466667   75.160092
+
+ ===== Running PRY =====
+  loading PRY
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping POILBREUSDM (p=0.135)
+  [pval] dropping PFOODINDEXM (p=0.516)
+  [pval] remainder: ['FEDFUNDS', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+['FEDFUNDS', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [40, 48, 56, 64, 72]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\base\model.py:607: ConvergenceWarning:
+
+Maximum Likelihood optimization failed to converge. Check mle_retvals
+
+
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for PRY ---
+
+  order : ARIMA(1,0,1)  |  n=80  |  AIC=-387.1  BIC=-365.6
+  LB(Q) p=0.846  |  JB p=0.000  |  ARCH-LM p=0.997
+  --- AR/MA ---
+    ar.L1      +0.2431  *
+    ma.L1      -0.9894  ***
+  --- exog ---
+    FEDFUNDS       +0.0062  ***
+    VIX            -0.0026  ***
+    UST10Y         +0.0052  ***
+    DXY            -0.0016  
+    YIELD_CURVE    +0.0070  ***
+
+
+=========FORECASTED YOY AVERAGES FOR PRY==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    PRY     auto_arima          3.648815  6.65  4.67  4.72
+    PRY          theta          3.737893  6.65  3.96  2.36
+    PRY  random_forest          3.808420  6.65  5.62  5.43
+    PRY            ets          3.877888  6.65  4.02  3.18
+    PRY   ao_benchmark          4.038053  6.65  6.43  6.68
+    PRY naive_seasonal          4.122568  6.65  6.68  6.68
+    PRY         linreg         53.115712  6.65  5.87  5.93
+    PRY       ensemble          3.555705  6.65  4.56  3.92
+
+
+=========MODEL EVALUATION RESULTS FOR PRY=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    PRY       ensemble     3.555705    2.674505
+    PRY     auto_arima     3.648815    2.598003
+    PRY          theta     3.737893    2.701845
+    PRY  random_forest     3.808420    3.040299
+    PRY            ets     3.877888    2.934960
+    PRY   ao_benchmark     4.038053    3.179604
+    PRY naive_seasonal     4.122568    3.269831
+    PRY         linreg    53.115712   27.917230
+
+ ===== Running PER =====
+  loading PER
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.243)
+  [pval] dropping POILBREUSDM (p=0.722)
+  [pval] dropping PFOODINDEXM (p=0.673)
+  [pval] dropping VIX (p=0.751)
+  [pval] dropping UST10Y (p=0.706)
+  [pval] dropping DXY (p=0.725)
+  [pval] remainder: ['YIELD_CURVE']
+['YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [39, 47, 55, 63, 71]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['YIELD_CURVE']
+
+  --- SARIMAX summary for PER ---
+
+  order : ARIMA(0,0,2)  |  n=79  |  AIC=-263.8  BIC=-251.9
+  LB(Q) p=0.910  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- AR/MA ---
+    ma.L1      -0.3828  ***
+    ma.L2      -0.3279  
+  --- exog ---
+    YIELD_CURVE    +0.0038  
+
+
+=========FORECASTED YOY AVERAGES FOR PER==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    PER          theta          8.697772  3.49  1.97  2.23
+    PER naive_seasonal          8.741352  3.49  3.03  3.03
+    PER  random_forest          8.796584  3.49  3.19  3.19
+    PER   ao_benchmark          8.804797  3.49  3.11  3.03
+    PER     auto_arima          8.872613  3.49  2.43  2.95
+    PER            ets          8.929511  3.49  0.93  0.46
+    PER         linreg        118.017954  3.49  2.25  3.69
+    PER       ensemble          8.697772  3.49  1.97  2.23
+
+
+=========MODEL EVALUATION RESULTS FOR PER=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    PER       ensemble     8.697772    4.115386
+    PER          theta     8.697772    4.115386
+    PER naive_seasonal     8.741352    4.310567
+    PER  random_forest     8.796584    4.587735
+    PER   ao_benchmark     8.804797    4.324356
+    PER     auto_arima     8.872613    4.764893
+    PER            ets     8.929511    4.624800
+    PER         linreg   118.017954   51.226576
+
+ ===== Running URY =====
+  loading URY
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.139)
+  [pval] dropping POILBREUSDM (p=0.928)
+  [pval] dropping PFOODINDEXM (p=0.655)
+  [pval] dropping VIX (p=0.503)
+  [pval] dropping UST10Y (p=0.662)
+  [pval] dropping DXY (p=0.900)
+  [pval] remainder: ['YIELD_CURVE']
+['YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [40, 48, 56, 64, 72]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['YIELD_CURVE']
+
+  --- SARIMAX summary for URY ---
+
+  order : ARIMA(1,0,0)  |  n=80  |  AIC=-379.1  BIC=-369.6
+  LB(Q) p=0.941  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- AR/MA ---
+    ar.L1      -0.2303  ***
+  --- exog ---
+    YIELD_CURVE    +0.0037  
+
+
+=========FORECASTED YOY AVERAGES FOR URY==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    URY     auto_arima          3.899979  1.81  1.33  2.16
+    URY  random_forest          3.937645  1.81  0.78  1.38
+    URY          theta          3.992576  1.81  0.05 -0.17
+    URY            ets          4.064832  1.81 -0.13 -0.16
+    URY   ao_benchmark          4.803834  1.81 -0.02  0.12
+    URY naive_seasonal          4.987825  1.81  0.12  0.12
+    URY         linreg        434.272869  1.81  3.32  3.32
+    URY       ensemble          3.826097  1.81  0.51  0.80
+
+
+=========MODEL EVALUATION RESULTS FOR URY=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    URY       ensemble     3.826097    2.437213
+    URY     auto_arima     3.899979    2.583543
+    URY  random_forest     3.937645    2.700517
+    URY          theta     3.992576    2.656020
+    URY            ets     4.064832    2.668784
+    URY   ao_benchmark     4.803834    3.433778
+    URY naive_seasonal     4.987825    3.617820
+    URY         linreg   434.272869  142.357528
+
+ ===== Running CRI =====
+  loading CRI
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.313)
+  [pval] dropping POILBREUSDM (p=0.268)
+  [pval] dropping PFOODINDEXM (p=0.568)
+  [pval] dropping UST10Y (p=0.597)
+  [pval] dropping DXY (p=0.658)
+  [pval] dropping YIELD_CURVE (p=0.245)
+  [pval] remainder: ['VIX']
+['VIX']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['VIX']
+  [rolling-origin] 5 window(s), train sizes [40, 48, 56, 64, 72]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['VIX']
+
+  --- SARIMAX summary for CRI ---
+
+  order : ARIMA(0,0,0)  |  n=80  |  AIC=-453.9  BIC=-446.8
+  LB(Q) p=0.611  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- exog ---
+    VIX            -0.0050  ***
+
+
+=========FORECASTED YOY AVERAGES FOR CRI==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    CRI  random_forest          3.447538  4.47  4.13  4.17
+    CRI     auto_arima          3.667291  4.47  4.21  4.09
+    CRI          theta          3.689235  4.47  4.84  3.66
+    CRI            ets          3.855608  4.47  3.59  3.26
+    CRI   ao_benchmark          4.308986  4.47  4.39  4.49
+    CRI naive_seasonal          4.536651  4.47  4.49  4.49
+    CRI         linreg        166.523947  4.47  4.48  4.45
+    CRI       ensemble          3.558865  4.47  4.19  3.79C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\tsa\statespace\sarimax.py:978: UserWarning:
+
+Non-invertible starting MA parameters found. Using zeros as starting parameters.
+
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\base\model.py:607: ConvergenceWarning:
+
+Maximum Likelihood optimization failed to converge. Check mle_retvals
+
+Traceback (most recent call last):
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3805, in get_loc
+    return self._engine.get_loc(casted_key)
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "index.pyx", line 167, in pandas._libs.index.IndexEngine.get_loc
+  File "index.pyx", line 196, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7081, in pandas._libs.hashtable.PyObjectHashTable.get_item
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7089, in pandas._libs.hashtable.PyObjectHashTable.get_item
+KeyError: 'HTI'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 105, in <module>
+    results[c] = run_country(c, config)
+                 ~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 32, in run_country
+    series_raw = load_country(country, config)
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py", line 40, in load_country
+    s = df[col].dropna()
+        ~~^^^^^
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\frame.py", line 4102, in __getitem__
+    indexer = self.columns.get_loc(key)
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3812, in get_loc
+    raise KeyError(key) from err
+KeyError: 'HTI'
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\arraylike.py:399: RuntimeWarning:
+
+overflow encountered in exp
+
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\numpy\_core\_methods.py:191: RuntimeWarning:
+
+invalid value encountered in subtract
+
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\base\model.py:607: ConvergenceWarning:
+
+Maximum Likelihood optimization failed to converge. Check mle_retvals
+
+
+
+
+=========MODEL EVALUATION RESULTS FOR CRI=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    CRI  random_forest     3.447538    1.986394
+    CRI       ensemble     3.558865    2.168296
+    CRI     auto_arima     3.667291    2.128428
+    CRI          theta     3.689235    2.398163
+    CRI            ets     3.855608    2.634174
+    CRI   ao_benchmark     4.308986    3.087341
+    CRI naive_seasonal     4.536651    3.260609
+    CRI         linreg   166.523947   37.342249
+
+ ===== Running SLV =====
+  loading SLV
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.802)
+  [pval] dropping POILBREUSDM (p=0.907)
+  [pval] dropping PFOODINDEXM (p=0.698)
+  [pval] dropping VIX (p=0.887)
+  [pval] dropping UST10Y (p=0.915)
+  [pval] dropping DXY (p=0.953)
+  [pval] dropping YIELD_CURVE (p=0.919)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [40, 48, 56, 64, 72]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for SLV ---
+
+  order : ARIMA(1,0,1)  |  n=80  |  AIC=-328.6  BIC=-302.4
+  LB(Q) p=0.657  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- AR/MA ---
+    ar.L1      +0.2125  
+    ma.L1      -0.9439  ***
+  --- exog ---
+    FEDFUNDS       +0.0019  
+    POILBREUSDM    +0.0013  
+    PFOODINDEXM    +0.0046  
+    VIX            -0.0020  
+    UST10Y         +0.0078  
+    DXY            +0.0014  
+    YIELD_CURVE    +0.0020  
+
+
+=========FORECASTED YOY AVERAGES FOR SLV==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    SLV            ets          6.149449  3.89  2.71  2.94
+    SLV          theta          6.240535  3.89  2.92  3.22
+    SLV  random_forest          6.240853  3.89  3.42  3.12
+    SLV     auto_arima          6.242946  3.89  1.37  2.25
+    SLV   ao_benchmark          6.271138  3.89  3.86  3.81
+    SLV naive_seasonal          6.282140  3.89  3.81  3.81
+    SLV         linreg         69.764197  3.89  2.03  3.06
+    SLV       ensemble          6.155208  3.89  2.60  2.88
+
+
+=========MODEL EVALUATION RESULTS FOR SLV=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    SLV            ets     6.149449    2.805116
+    SLV       ensemble     6.155208    2.685538
+    SLV          theta     6.240535    2.811609
+    SLV  random_forest     6.240853    2.711834
+    SLV     auto_arima     6.242946    3.217451
+    SLV   ao_benchmark     6.271138    3.058092
+    SLV naive_seasonal     6.282140    3.171682
+    SLV         linreg    69.764197   36.007443
+
+ ===== Running GTM =====
+  loading GTM
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.591)
+  [pval] dropping POILBREUSDM (p=0.535)
+  [pval] dropping PFOODINDEXM (p=0.355)
+  [pval] dropping VIX (p=0.965)
+  [pval] dropping UST10Y (p=0.253)
+  [pval] dropping DXY (p=0.896)
+  [pval] dropping YIELD_CURVE (p=0.569)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 4 window(s), train sizes [19, 27, 35, 43]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for GTM ---
+
+  order : ARIMA(2,0,1)  |  n=51  |  AIC=-233.0  BIC=-209.8
+  LB(Q) p=0.872  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- AR/MA ---
+    ar.L1      -0.0139  
+    ar.L2      -0.7711  ***
+    ma.L1      -0.3044  
+  --- exog ---
+    FEDFUNDS       +0.0036  
+    POILBREUSDM    -0.0055  
+    PFOODINDEXM    +0.0064  
+    VIX            +0.0002  
+    UST10Y         +0.0069  
+    DXY            +0.0004  
+    YIELD_CURVE    +0.0030  
+
+
+=========FORECASTED YOY AVERAGES FOR GTM==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    GTM          theta          3.602594  6.36  6.97  7.78
+    GTM naive_seasonal          3.697332  6.36  6.62  6.62
+    GTM            ets          3.710312  6.36  6.50  7.09
+    GTM  random_forest          3.925422  6.36  6.60  5.41
+    GTM   ao_benchmark          4.371738  6.36  8.52  6.62
+    GTM         linreg          4.458918  6.36 16.37 24.68
+    GTM     auto_arima          8.609719  6.36  6.78  6.73
+    GTM       ensemble          3.602594  6.36  6.97  7.78
+
+
+=========MODEL EVALUATION RESULTS FOR GTM=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    GTM       ensemble     3.602594    2.038404
+    GTM          theta     3.602594    2.038404
+    GTM naive_seasonal     3.697332    2.107172
+    GTM            ets     3.710312    2.264399
+    GTM  random_forest     3.925422    2.391306
+    GTM   ao_benchmark     4.371738    2.713238
+    GTM         linreg     4.458918    3.340425
+    GTM     auto_arima     8.609719    6.376855
+
+ ===== Running HTI =====
+  loading HTI
+
+ ===== Running HND =====
+  loading HND
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.680)
+  [pval] dropping POILBREUSDM (p=0.742)
+  [pval] dropping PFOODINDEXM (p=0.870)
+  [pval] dropping VIX (p=0.524)
+  [pval] dropping UST10Y (p=0.523)
+  [pval] dropping DXY (p=0.850)
+  [pval] dropping YIELD_CURVE (p=0.539)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [40, 48, 56, 64, 72]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for HND ---
+
+  order : ARIMA(1,0,1)  |  n=80  |  AIC=-333.6  BIC=-307.4
+  LB(Q) p=0.295  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- AR/MA ---
+    ar.L1      +0.3148  
+    ma.L1      -0.9225  ***
+  --- exog ---
+    FEDFUNDS       +0.0060  **
+    POILBREUSDM    +0.0011  
+    PFOODINDEXM    +0.0083  
+    VIX            -0.0023  
+    UST10Y         +0.0092  **
+    DXY            +0.0079  
+    YIELD_CURVE    +0.0045  *
+
+
+=========FORECASTED YOY AVERAGES FOR HND==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    HND  random_forest          6.352096  9.14  5.78  6.56
+    HND          theta          6.487429  9.14  5.70  6.91
+    HND     auto_arima          6.633779  9.14  6.51  7.11
+    HND            ets          6.636806  9.14  5.40  6.46
+    HND naive_seasonal          7.123851  9.14  7.75  7.75
+    HND   ao_benchmark          7.232691  9.14  6.64  7.75
+    HND         linreg               inf  9.14  5.40  7.91
+    HND       ensemble          6.411133  9.14  5.85  6.76
+
+
+=========MODEL EVALUATION RESULTS FOR HND=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    HND  random_forest     6.352096    3.430506
+    HND       ensemble     6.411133    3.583791
+    HND          theta     6.487429    3.506973
+    HND     auto_arima     6.633779    3.976155
+    HND            ets     6.636806    3.877102
+    HND naive_seasonal     7.123851    4.539225
+    HND   ao_benchmark     7.232691    4.501813
+    HND         linreg          inf         inf
+
+ ===== Running MEX =====
+  loading MEX
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\base\model.py:607: ConvergenceWarning:
+
+Maximum Likelihood optimization failed to converge. Check mle_retvals
+
+
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.693)
+  [pval] dropping POILBREUSDM (p=0.610)
+  [pval] dropping PFOODINDEXM (p=0.692)
+  [pval] dropping VIX (p=0.328)
+  [pval] dropping DXY (p=0.907)
+  [pval] dropping YIELD_CURVE (p=0.215)
+  [pval] remainder: ['UST10Y']
+['UST10Y']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['UST10Y']
+  [rolling-origin] 5 window(s), train sizes [40, 48, 56, 64, 72]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['UST10Y']
+
+  --- SARIMAX summary for MEX ---
+
+  order : ARIMA(1,0,1)  |  n=80  |  AIC=-332.0  BIC=-320.1
+  LB(Q) p=0.982  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- AR/MA ---
+    ar.L1      +0.3450  
+    ma.L1      -0.7555  ***
+  --- exog ---
+    UST10Y         +0.0052  
+
+
+=========FORECASTED YOY AVERAGES FOR MEX==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    MEX  random_forest          5.041998  0.79  2.01  2.03
+    MEX     auto_arima          5.175044  0.79  1.67  1.41
+    MEX   ao_benchmark          5.185542  0.79  1.93  1.79
+    MEX          theta          5.210834  0.79  1.26  1.70
+    MEX naive_seasonal          5.236929  0.79  1.79  1.79
+    MEX            ets          5.242223  0.79  1.13  1.18
+    MEX         linreg        158.386777  0.79  2.29  1.37
+    MEX       ensemble          5.090501  0.79  1.65  1.71
+
+
+=========MODEL EVALUATION RESULTS FOR MEX=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    MEX  random_forest     5.041998    2.624889
+    MEX       ensemble     5.090501    2.578596
+    MEX     auto_arima     5.175044    2.740326
+    MEX   ao_benchmark     5.185542    2.439453
+    MEX          theta     5.210834    2.691039
+    MEX naive_seasonal     5.236929    2.521523
+    MEX            ets     5.242223    2.808602
+    MEX         linreg   158.386777   62.353262
+
+ ===== Running NIC =====
+  loading NIC
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.798)
+  [pval] dropping DXY (p=0.720)
+  [pval] remainder: ['POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'YIELD_CURVE']
+['POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [37, 45, 53, 61, 69]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'YIELD_CURVE']
+
+  --- SARIMAX summary for NIC ---
+
+  order : ARIMA(2,0,2)  |  n=77  |  AIC=-323.5  BIC=-297.8
+  LB(Q) p=0.128  |  JB p=0.742  |  ARCH-LM p=0.146
+  --- AR/MA ---
+    ar.L1      +0.0141  
+    ar.L2      -0.9750  ***
+    ma.L1      -0.2787  ***
+    ma.L2      +0.9218  ***
+  --- exog ---
+    POILBREUSDM    -0.0064  
+    PFOODINDEXM    +0.0131  **
+    VIX            -0.0041  
+    UST10Y         +0.0069  **
+    YIELD_CURVE    +0.0032  
+
+
+=========FORECASTED YOY AVERAGES FOR NIC==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    NIC          theta          5.138645  5.37  3.38  2.77
+    NIC            ets          5.341449  5.52  4.04  3.47
+    NIC  random_forest          5.540704  5.59  5.32  4.76
+    NIC     auto_arima          6.875622  4.10  2.72  2.33
+    NIC naive_seasonal          8.007283  4.39  4.86  4.86
+    NIC   ao_benchmark          8.221831  3.28  4.87  4.86
+    NIC         linreg         17.596063  6.08  5.53  8.32
+    NIC       ensemble          5.255840  5.14  3.86  3.33
+
+
+=========MODEL EVALUATION RESULTS FOR NIC=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    NIC          theta     5.138645    3.122150
+    NIC       ensemble     5.255840    3.228499
+    NIC            ets     5.341449    3.232085
+    NIC  random_forest     5.540704    4.082003
+    NIC     auto_arima     6.875622    5.369398
+    NIC naive_seasonal     8.007283    5.670982
+    NIC   ao_benchmark     8.221831    6.146094
+    NIC         linreg    17.596063   12.557094
+
+ ===== Running PAN =====
+  loading PAN
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.325)
+  [pval] dropping POILBREUSDM (p=0.517)
+  [pval] dropping PFOODINDEXM (p=0.945)
+  [pval] dropping VIX (p=0.638)
+  [pval] dropping UST10Y (p=0.968)
+  [pval] dropping DXY (p=0.996)
+  [pval] dropping YIELD_CURVE (p=0.332)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [39, 47, 55, 63, 71]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for PAN ---
+
+  order : ARIMA(0,0,0)  |  n=79  |  AIC=-135.5  BIC=-114.2
+  LB(Q) p=0.747  |  JB p=0.000  |  ARCH-LM p=0.996
+  --- exog ---
+    FEDFUNDS       +0.0138  
+    POILBREUSDM    +0.0064  
+    PFOODINDEXM    -0.0055  
+    VIX            -0.0137  
+    UST10Y         -0.0019  
+    DXY            -0.0127  
+    YIELD_CURVE    +0.0159  
+
+
+=========FORECASTED YOY AVERAGES FOR PAN==========
+country          model  rmse_yoy_pp_test  2025   2026   2027
+    PAN  random_forest         20.645669  4.51   8.01   6.41
+    PAN          theta         21.024479  4.36   4.60   4.37
+    PAN            ets         22.453953  4.13   1.90   0.89
+    PAN naive_seasonal         23.618722  4.30   4.33   4.33
+    PAN   ao_benchmark         24.055002  4.35   6.24   4.33
+    PAN     auto_arima         25.874859  4.50   7.64   5.31
+    PAN         linreg        111.474920  2.01 -29.07 -86.79
+    PAN       ensemble         20.811727  4.33   4.80   3.87
+
+
+=========MODEL EVALUATION RESULTS FOR PAN=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    PAN  random_forest    20.645669   14.421600
+    PAN       ensemble    20.811727   14.418322
+    PAN          theta    21.024479   14.446504
+    PAN            ets    22.453953   15.709840
+    PAN naive_seasonal    23.618722   17.387407
+    PAN   ao_benchmark    24.055002   17.959850
+    PAN     auto_arima    25.874859   18.718275
+    PAN         linreg   111.474920   73.652913
+
+ ===== Running DOM =====
+  loading DOM
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.721)
+  [pval] dropping POILBREUSDM (p=0.770)
+  [pval] dropping PFOODINDEXM (p=0.822)
+  [pval] dropping VIX (p=0.360)
+  [pval] dropping UST10Y (p=0.799)
+  [pval] dropping DXY (p=0.952)
+  [pval] dropping YIELD_CURVE (p=0.520)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [35, 43, 51, 59, 67]Traceback (most recent call last):
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3805, in get_loc
+    return self._engine.get_loc(casted_key)
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "index.pyx", line 167, in pandas._libs.index.IndexEngine.get_loc
+  File "index.pyx", line 196, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7081, in pandas._libs.hashtable.PyObjectHashTable.get_item
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7089, in pandas._libs.hashtable.PyObjectHashTable.get_item
+KeyError: 'ATG'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 105, in <module>
+    results[c] = run_country(c, config)
+                 ~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 32, in run_country
+    series_raw = load_country(country, config)
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py", line 40, in load_country
+    s = df[col].dropna()
+        ~~^^^^^
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\frame.py", line 4102, in __getitem__
+    indexer = self.columns.get_loc(key)
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3812, in get_loc
+    raise KeyError(key) from err
+KeyError: 'ATG'
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\tsa\statespace\sarimax.py:966: UserWarning:
+
+Non-stationary starting autoregressive parameters found. Using zeros as starting parameters.
+
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\tsa\statespace\sarimax.py:978: UserWarning:
+
+Non-invertible starting MA parameters found. Using zeros as starting parameters.
+
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\base\model.py:607: ConvergenceWarning:
+
+Maximum Likelihood optimization failed to converge. Check mle_retvals
+
+Traceback (most recent call last):
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3805, in get_loc
+    return self._engine.get_loc(casted_key)
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "index.pyx", line 167, in pandas._libs.index.IndexEngine.get_loc
+  File "index.pyx", line 196, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7081, in pandas._libs.hashtable.PyObjectHashTable.get_item
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7089, in pandas._libs.hashtable.PyObjectHashTable.get_item
+KeyError: 'BRB'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 105, in <module>
+    results[c] = run_country(c, config)
+                 ~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 32, in run_country
+    series_raw = load_country(country, config)
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py", line 40, in load_country
+    s = df[col].dropna()
+        ~~^^^^^
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\frame.py", line 4102, in __getitem__
+    indexer = self.columns.get_loc(key)
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3812, in get_loc
+    raise KeyError(key) from err
+KeyError: 'BRB'
+Traceback (most recent call last):
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3805, in get_loc
+    return self._engine.get_loc(casted_key)
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "index.pyx", line 167, in pandas._libs.index.IndexEngine.get_loc
+  File "index.pyx", line 196, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7081, in pandas._libs.hashtable.PyObjectHashTable.get_item
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7089, in pandas._libs.hashtable.PyObjectHashTable.get_item
+KeyError: 'BLZ'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 105, in <module>
+    results[c] = run_country(c, config)
+                 ~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 32, in run_country
+    series_raw = load_country(country, config)
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py", line 40, in load_country
+    s = df[col].dropna()
+        ~~^^^^^
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\frame.py", line 4102, in __getitem__
+    indexer = self.columns.get_loc(key)
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3812, in get_loc
+    raise KeyError(key) from err
+KeyError: 'BLZ'
+Traceback (most recent call last):
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3805, in get_loc
+    return self._engine.get_loc(casted_key)
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "index.pyx", line 167, in pandas._libs.index.IndexEngine.get_loc
+  File "index.pyx", line 196, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7081, in pandas._libs.hashtable.PyObjectHashTable.get_item
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7089, in pandas._libs.hashtable.PyObjectHashTable.get_item
+KeyError: 'DMA'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 105, in <module>
+    results[c] = run_country(c, config)
+                 ~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 32, in run_country
+    series_raw = load_country(country, config)
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py", line 40, in load_country
+    s = df[col].dropna()
+        ~~^^^^^
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\frame.py", line 4102, in __getitem__
+    indexer = self.columns.get_loc(key)
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3812, in get_loc
+    raise KeyError(key) from err
+KeyError: 'DMA'
+Traceback (most recent call last):
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3805, in get_loc
+    return self._engine.get_loc(casted_key)
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "index.pyx", line 167, in pandas._libs.index.IndexEngine.get_loc
+  File "index.pyx", line 196, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7081, in pandas._libs.hashtable.PyObjectHashTable.get_item
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7089, in pandas._libs.hashtable.PyObjectHashTable.get_item
+KeyError: 'GRD'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 105, in <module>
+    results[c] = run_country(c, config)
+                 ~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 32, in run_country
+    series_raw = load_country(country, config)
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py", line 40, in load_country
+    s = df[col].dropna()
+        ~~^^^^^
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\frame.py", line 4102, in __getitem__
+    indexer = self.columns.get_loc(key)
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3812, in get_loc
+    raise KeyError(key) from err
+KeyError: 'GRD'
+Traceback (most recent call last):
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3805, in get_loc
+    return self._engine.get_loc(casted_key)
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "index.pyx", line 167, in pandas._libs.index.IndexEngine.get_loc
+  File "index.pyx", line 196, in pandas._libs.index.IndexEngine.get_loc
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7081, in pandas._libs.hashtable.PyObjectHashTable.get_item
+  File "pandas\\_libs\\hashtable_class_helper.pxi", line 7089, in pandas._libs.hashtable.PyObjectHashTable.get_item
+KeyError: 'GUY'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 105, in <module>
+    results[c] = run_country(c, config)
+                 ~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\pipeline.py", line 32, in run_country
+    series_raw = load_country(country, config)
+  File "C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py", line 40, in load_country
+    s = df[col].dropna()
+        ~~^^^^^
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\frame.py", line 4102, in __getitem__
+    indexer = self.columns.get_loc(key)
+  File "C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\pandas\core\indexes\base.py", line 3812, in get_loc
+    raise KeyError(key) from err
+KeyError: 'GUY'
+
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for DOM ---
+
+  order : ARIMA(0,0,1)  |  n=75  |  AIC=-317.4  BIC=-294.2
+  LB(Q) p=0.829  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- AR/MA ---
+    ma.L1      -0.3505  ***
+  --- exog ---
+    FEDFUNDS       +0.0014  
+    POILBREUSDM    +0.0047  
+    PFOODINDEXM    +0.0027  
+    VIX            -0.0052  
+    UST10Y         +0.0028  
+    DXY            +0.0013  
+    YIELD_CURVE    +0.0042  
+
+
+=========FORECASTED YOY AVERAGES FOR DOM==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    DOM     auto_arima          5.490928   2.1  3.57  4.15
+    DOM            ets          5.958692   2.1  2.81  3.56
+    DOM  random_forest          5.992889   2.1  2.51  3.70
+    DOM          theta          6.111745   2.1  3.81  4.87
+    DOM   ao_benchmark          7.261881   2.1  1.77  2.00
+    DOM naive_seasonal          7.567213   2.1  2.00  2.00
+    DOM         linreg        130.017822   2.1  6.11 -3.72
+    DOM       ensemble          5.812433   2.1  3.17  4.07
+
+
+=========MODEL EVALUATION RESULTS FOR DOM=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    DOM     auto_arima     5.490928    3.136620
+    DOM       ensemble     5.812433    3.526634
+    DOM            ets     5.958692    3.489105
+    DOM  random_forest     5.992889    3.605708
+    DOM          theta     6.111745    4.220963
+    DOM   ao_benchmark     7.261881    4.768869
+    DOM naive_seasonal     7.567213    5.061594
+    DOM         linreg   130.017822   46.514472
+
+ ===== Running ATG =====
+  loading ATG
+
+ ===== Running BHS =====
+  loading BHS
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping POILBREUSDM (p=0.658)
+  [pval] dropping PFOODINDEXM (p=0.215)
+  [pval] dropping DXY (p=0.209)
+  [pval] remainder: ['FEDFUNDS', 'VIX', 'UST10Y', 'YIELD_CURVE']
+['FEDFUNDS', 'VIX', 'UST10Y', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'VIX', 'UST10Y', 'YIELD_CURVE']
+  [rolling-origin] 3 window(s), train sizes [19, 27, 35]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'VIX', 'UST10Y', 'YIELD_CURVE']
+
+  --- SARIMAX summary for BHS ---
+
+  order : ARIMA(1,0,1)  |  n=43  |  AIC=86.4  BIC=100.5
+  LB(Q) p=0.666  |  JB p=0.000  |  ARCH-LM p=0.058
+  --- AR/MA ---
+    ar.L1      +0.3755  
+    ma.L1      -0.9994  
+  --- exog ---
+    FEDFUNDS       -0.4605  
+    VIX            -0.0767  
+    UST10Y         +0.0561  
+    YIELD_CURVE    -0.2789  
+
+
+=========FORECASTED YOY AVERAGES FOR BHS==========
+country          model  rmse_yoy_pp_test   2025   2026  2027
+    BHS         linreg         35.887409 -90.24 -57.91   NaN
+    BHS     auto_arima         41.519092 -76.77 -79.51   NaN
+    BHS  random_forest         41.703342 -27.41  -4.40   NaN
+    BHS   ao_benchmark         46.458575 -95.82 -98.75   NaN
+    BHS          theta         48.968537 -80.29 -82.33   NaN
+    BHS            ets         51.057497 -77.51 -81.25   NaN
+    BHS naive_seasonal         51.884129 -98.75 -98.75   NaN
+    BHS       ensemble         41.462256 -77.06 -71.30   NaN
+
+
+=========MODEL EVALUATION RESULTS FOR BHS=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    BHS         linreg    35.887409   30.218982
+    BHS       ensemble    41.462256   28.351574
+    BHS     auto_arima    41.519092   30.967317
+    BHS  random_forest    41.703342   30.042707
+    BHS   ao_benchmark    46.458575   31.859410
+    BHS          theta    48.968537   35.763423
+    BHS            ets    51.057497   35.879124
+    BHS naive_seasonal    51.884129   36.136962
+
+ ===== Running BRB =====
+  loading BRB
+
+ ===== Running BLZ =====
+  loading BLZ
+
+ ===== Running DMA =====
+  loading DMA
+
+ ===== Running GRD =====
+  loading GRD
+
+ ===== Running GUY =====
+  loading GUY
+
+ ===== Running TTO =====
+  loading TTO
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.927)
+  [pval] dropping POILBREUSDM (p=0.793)
+  [pval] dropping PFOODINDEXM (p=0.965)
+  [pval] dropping VIX (p=0.975)
+  [pval] dropping UST10Y (p=0.823)
+  [pval] dropping DXY (p=0.990)
+  [pval] dropping YIELD_CURVE (p=0.977)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [39, 47, 55, 63, 71]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for TTO ---
+
+  order : ARIMA(0,0,0)  |  n=79  |  AIC=136.6  BIC=158.0
+  LB(Q) p=0.519  |  JB p=0.000  |  ARCH-LM p=1.000
+  --- exog ---
+    FEDFUNDS       -0.1232  
+    POILBREUSDM    +0.0020  
+    PFOODINDEXM    -0.0157  
+    VIX            -0.0294  
+    UST10Y         -0.0686  
+    DXY            -0.1087  
+    YIELD_CURVE    -0.0284  
+
+
+=========FORECASTED YOY AVERAGES FOR TTO==========
+country          model  rmse_yoy_pp_test   2025   2026   2027
+    TTO   ao_benchmark         26.375580 -60.34 -66.72 -84.81
+    TTO naive_seasonal         26.400387 -87.52 -84.81 -84.81
+    TTO  random_forest         31.474179 195.57 803.03   4.49
+    TTO          theta         46.925715 -46.63  -4.63 -33.07
+    TTO            ets         57.933137 -51.91  -3.79 -35.33
+    TTO     auto_arima         91.294332 -47.55  -9.63 -40.58
+    TTO         linreg        827.485563 -28.20  93.05 -48.63
+
+
+=========MODEL EVALUATION RESULTS FOR TTO=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    TTO   ao_benchmark    26.375580   13.617369
+    TTO naive_seasonal    26.400387   13.605543
+    TTO  random_forest    31.474179   20.304684
+    TTO          theta    46.925715   32.449460
+    TTO            ets    57.933137   41.166585
+    TTO     auto_arima    91.294332   62.723724
+    TTO         linreg   827.485563  227.634633
+
+ ===== Running JAM =====
+  loading JAM
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.243)
+  [pval] dropping POILBREUSDM (p=0.324)
+  [pval] dropping PFOODINDEXM (p=0.136)
+  [pval] dropping VIX (p=0.687)
+  [pval] dropping DXY (p=0.428)
+  [pval] dropping YIELD_CURVE (p=0.486)
+  [pval] remainder: ['UST10Y']
+['UST10Y']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['UST10Y']
+  [rolling-origin] 3 window(s), train sizes [19, 27, 35]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['UST10Y']
+
+  --- SARIMAX summary for JAM ---
+
+  order : ARIMA(0,0,1)  |  n=43  |  AIC=-127.2  BIC=-120.2
+  LB(Q) p=0.948  |  JB p=0.000  |  ARCH-LM p=0.915
+  --- AR/MA ---
+    ma.L1      -0.9999  
+  --- exog ---
+    UST10Y         +0.0257  ***C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\base\model.py:607: ConvergenceWarning:
+
+Maximum Likelihood optimization failed to converge. Check mle_retvals
+
+C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py:214: FutureWarning:
+
+'Q' is deprecated and will be removed in a future version, please use 'QE' instead.
+
+C:\DS_ML\CEPAL\darts-macro-forecasting\src\data.py:214: FutureWarning:
+
+'Q' is deprecated and will be removed in a future version, please use 'QE' instead.
+
+C:\Users\tfarotimi\AppData\Local\miniconda3\Lib\site-packages\statsmodels\base\model.py:607: ConvergenceWarning:
+
+Maximum Likelihood optimization failed to converge. Check mle_retvals
+
+
+
+
+=========FORECASTED YOY AVERAGES FOR JAM==========
+country          model  rmse_yoy_pp_test  2025   2026   2027
+    JAM     auto_arima          8.562773  4.97   8.06   6.26
+    JAM naive_seasonal          8.868039  4.97  -2.52  -2.52
+    JAM          theta          9.432131  4.97  -1.83   5.93
+    JAM   ao_benchmark          9.796220  4.97  -4.26  -2.52
+    JAM            ets          9.967114  4.97  -2.22   5.29
+    JAM  random_forest         10.653485  4.97  -9.19  -6.91
+    JAM         linreg         14.946816  4.97 -25.63 -46.21
+    JAM       ensemble          8.562773  4.97   8.06   6.26
+
+
+=========MODEL EVALUATION RESULTS FOR JAM=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    JAM     auto_arima     8.562773    6.051084
+    JAM       ensemble     8.562773    6.051084
+    JAM naive_seasonal     8.868039    6.804207
+    JAM          theta     9.432131    7.592514
+    JAM   ao_benchmark     9.796220    7.511292
+    JAM            ets     9.967114    8.308878
+    JAM  random_forest    10.653485    8.772610
+    JAM         linreg    14.946816   12.029896
+
+ ===== Running LCA =====
+  loading LCA
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.451)
+  [pval] dropping POILBREUSDM (p=0.661)
+  [pval] dropping PFOODINDEXM (p=0.705)
+  [pval] dropping VIX (p=0.320)
+  [pval] dropping UST10Y (p=0.253)
+  [pval] dropping DXY (p=0.753)
+  [pval] dropping YIELD_CURVE (p=0.237)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 5 window(s), train sizes [34, 42, 50, 58, 66]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for LCA ---
+
+  order : ARIMA(1,0,1)  |  n=74  |  AIC=-185.5  BIC=-160.2
+  LB(Q) p=0.352  |  JB p=0.000  |  ARCH-LM p=0.995
+  --- AR/MA ---
+    ar.L1      -0.7332  ***
+    ma.L1      +0.9934  *
+  --- exog ---
+    FEDFUNDS       +0.0099  
+    POILBREUSDM    -0.0305  ***
+    PFOODINDEXM    +0.0104  
+    VIX            -0.0111  
+    UST10Y         +0.0221  **
+    DXY            -0.0059  
+    YIELD_CURVE    +0.0165  
+
+
+=========FORECASTED YOY AVERAGES FOR LCA==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    LCA  random_forest         13.755893 -3.63 -6.12   NaN
+    LCA            ets         15.892500 -1.19  1.61   NaN
+    LCA          theta         18.123197 -0.18  2.88   NaN
+    LCA     auto_arima         18.591181  2.19  7.25   NaN
+    LCA   ao_benchmark         24.002985  1.60  6.55   NaN
+    LCA naive_seasonal         24.408644  6.55  6.55   NaN
+    LCA         linreg        221.754168  6.43 17.98   NaN
+    LCA       ensemble         16.381120 -0.73  1.29   NaN
+
+
+=========MODEL EVALUATION RESULTS FOR LCA=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    LCA  random_forest    13.755893    9.588160
+    LCA            ets    15.892500   10.339148
+    LCA       ensemble    16.381120   10.763246
+    LCA          theta    18.123197   11.442464
+    LCA     auto_arima    18.591181   13.312566
+    LCA   ao_benchmark    24.002985   15.497035
+    LCA naive_seasonal    24.408644   15.160280
+    LCA         linreg   221.754168   85.310742
+
+ ===== Running VCT =====
+  loading VCT
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+    [VIF] remainder: ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [pval] dropping FEDFUNDS (p=0.673)
+  [pval] dropping POILBREUSDM (p=0.631)
+  [pval] dropping PFOODINDEXM (p=0.265)
+  [pval] dropping VIX (p=0.466)
+  [pval] dropping UST10Y (p=0.505)
+  [pval] dropping DXY (p=0.921)
+  [pval] dropping YIELD_CURVE (p=0.673)
+  [pval] remainder: (none)
+['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+  [rolling-origin] 1 window(s), train sizes [15]
+0
+all cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+exog_cols ['FEDFUNDS', 'POILBREUSDM', 'PFOODINDEXM', 'VIX', 'UST10Y', 'DXY', 'YIELD_CURVE']
+
+  --- SARIMAX summary for VCT ---
+
+  order : ARIMA(0,0,1)  |  n=23  |  AIC=-63.2  BIC=-51.9
+  LB(Q) p=0.363  |  JB p=0.475  |  ARCH-LM p=0.529
+  --- AR/MA ---
+    ma.L1      -0.9894  
+  --- exog ---
+    FEDFUNDS       -0.0832  **
+    POILBREUSDM    -0.0256  
+    PFOODINDEXM    +0.0194  
+    VIX            -0.0679  ***
+    UST10Y         -0.0014  
+    DXY            +0.0026  
+    YIELD_CURVE    -0.0593  **
+
+
+=========FORECASTED YOY AVERAGES FOR VCT==========
+country          model  rmse_yoy_pp_test  2025  2026  2027
+    VCT          theta          9.234239   NaN   NaN   NaN
+    VCT            ets         10.833313   NaN   NaN   NaN
+    VCT   ao_benchmark         10.837568   NaN   NaN   NaN
+    VCT naive_seasonal         11.331188   NaN   NaN   NaN
+    VCT     auto_arima         19.501381   NaN   NaN   NaN
+    VCT  random_forest         22.280860   NaN   NaN   NaN
+    VCT         linreg         43.162100   NaN   NaN   NaN
+    VCT       ensemble          9.923759   NaN   NaN   NaN
+
+
+=========MODEL EVALUATION RESULTS FOR VCT=========
+country          model  rmse_yoy_pp  mae_yoy_pp
+    VCT          theta     9.234239    7.944037
+    VCT       ensemble     9.923759    8.800804
+    VCT            ets    10.833313    9.657570
+    VCT   ao_benchmark    10.837568   10.132429
+    VCT naive_seasonal    11.331188   10.423080
+    VCT     auto_arima    19.501381   17.270995
+    VCT  random_forest    22.280860   20.393767
+    VCT         linreg    43.162100   41.249297
+
+
+================ REGIONAL MEDIAN FORECASTS =================
+
+  R01  (22 countries)
+    ARG
+    BOL
+    BRA
+    CHL
+    COL
+    ECU
+    PRY
+    PER
+    URY
+    CRI
+    SLV
+    GTM
+    HND
+    MEX
+    NIC
+    PAN
+    DOM
+    BHS
+    TTO  [naive]
+    JAM
+    LCA
+    VCT
+    year   median   n
+    2024    -8.56%   2
+    2025    -1.20%   6
+    2026    +1.97%  21
+    2027    +2.64%  19
+
+  R02  (17 countries)
+    ARG
+    BOL
+    BRA
+    CHL
+    COL
+    ECU
+    PRY
+    PER
+    URY
+    CRI
+    SLV
+    GTM
+    HND
+    NIC
+    PAN
+    MEX
+    DOM
+    year   median   n
+    2025    +4.45%   3
+    2026    +2.60%  17
+    2027    +2.64%  17
+
+  SUR10  (9 countries)
+    ARG
+    BOL
+    BRA
+    CHL
+    COL
+    ECU
+    PRY
+    PER
+    URY
+    year   median   n
+    2026    +1.83%   9
+    2027    +2.14%   9
+
+  CEN09  (7 countries)
+    CRI
+    DOM
+    SLV
+    GTM
+    HND
+    NIC
+    PAN
+    year   median   n
+    2025    +5.41%   2
+    2026    +4.19%   7
+    2027    +3.87%   7
+
+  CEN10  (8 countries)
+    CRI
+    DOM
+    SLV
+    GTM
+    HND
+    NIC
+    PAN
+    MEX
+    year   median   n
+    2025    +5.41%   2
+    2026    +4.02%   8
+    2027    +3.83%   8
+
+  CAR13  (5 countries)
+    BHS
+    TTO  [naive]
+    JAM
+    LCA
+    VCT
+    year   median   n
+    2024    -8.56%   2
+    2025   -77.06%   3
+    2026   -35.01%   4
+    2027   -39.28%   2
+
+  R07  (5 countries)
+    BHS
+    TTO  [naive]
+    JAM
+    LCA
+    VCT
+    year   median   n
+    2024    -8.56%   2
+    2025   -77.06%   3
+    2026   -35.01%   4
+    2027   -39.28%   2
+
+HTML report written to outputs\diagnostics\2026-06-17_1724\report.html
+Excel data dump written to outputs\diagnostics\2026-06-17_1724\forecasts.xlsx

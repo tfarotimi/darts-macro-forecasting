@@ -11,14 +11,13 @@ paths:
   artifacts_dir: "artifacts/params/cpi/"
   diag_dir: "outputs/diagnostics/cpi/"
 
+# All 33 LAC countries CEPAL publishes CPI for. Grouped by the source's
+# Cod3reg classification (IPCg_m_via sheet of lac_cpi_working_copy): South
+# America, Central America, Caribbean. Forecasting the full set is required for
+# the regional medians to reconcile with CEPAL's published md_* series — a
+# reduced set shifts the median and breaks at the actual→forecast seam.
 countries: &countries
-  - md_R01
-  - md_R02
-  - md_R07
-  - md_SUR10
-  - md_CEN09
-  - md_CEN10
-  - md_CAR13
+  # South America (Cod3reg = SUR)
   - ARG
   - BOL
   - BRA
@@ -28,7 +27,10 @@ countries: &countries
   - PRY
   - PER
   - URY
+  - VEN
+  # Central America (Cod3reg = CEN)
   - CRI
+  - CUB
   - SLV
   - GTM
   - HTI
@@ -37,6 +39,7 @@ countries: &countries
   - NIC
   - PAN
   - DOM
+  # Caribbean (Cod3reg = CAR)
   - ATG
   - BHS
   - BRB
@@ -44,7 +47,43 @@ countries: &countries
   - DMA
   - GRD
   - GUY
+  - JAM
+  - KNA
+  - VCT
+  - LCA
+  - SUR
   - TTO
+
+# Countries forecast with naive_seasonal only (no model bakeoff). Venezuela is
+# in hyperinflation (YoY has peaked >340,000%); no model can sensibly forecast
+# it, but it must stay in the panel so regional medians have the right
+# composition. It only ever sits at the extreme of the distribution, never the
+# median, so a naive carry-forward keeps the count/rank correct without
+# polluting the run with hyperinflation-scale errors.
+force_naive:
+  - VEN
+
+# Regional aggregates — cross-country MEDIAN of each country's headline forecast
+# (forecast-then-aggregate). Memberships match CEPAL's official region codes
+# exactly (reverse-engineered from and validated against the md_* columns in
+# lac_cpi_working_copy over 400+ months: R01/CEN09/CEN10 100%, the rest 99.8%).
+regions:
+  # R01 — Latin America & the Caribbean (ALC): all 33
+  R01:   [ARG, BOL, BRA, CHL, COL, ECU, PRY, PER, URY, VEN,
+          CRI, CUB, SLV, GTM, HTI, HND, MEX, NIC, PAN, DOM,
+          ATG, BHS, BRB, BLZ, DMA, GRD, GUY, JAM, KNA, VCT, LCA, SUR, TTO]
+  # R02 — Latin America (LAT) EXCLUDING Dominican Rep. (CEPAL's definition)
+  R02:   [ARG, BOL, BRA, CHL, COL, ECU, PRY, PER, URY, VEN,
+          CRI, CUB, SLV, GTM, HTI, HND, MEX, NIC, PAN]
+  # SUR10 — South America (incl. Venezuela → the "10")
+  SUR10: [ARG, BOL, BRA, CHL, COL, ECU, PRY, PER, URY, VEN]
+  # CEN09 — Central America (incl. Cuba, Dom. Rep.; excl. Mexico)
+  CEN09: [CRI, CUB, SLV, GTM, HTI, HND, NIC, PAN, DOM]
+  # CEN10 — Central America + Mexico
+  CEN10: [CRI, CUB, SLV, GTM, HTI, HND, MEX, NIC, PAN, DOM]
+  # CAR13 / R07 — the Caribbean (13 countries)
+  CAR13: [ATG, BHS, BRB, BLZ, DMA, GRD, GUY, JAM, KNA, VCT, LCA, SUR, TTO]
+  R07:   [ATG, BHS, BRB, BLZ, DMA, GRD, GUY, JAM, KNA, VCT, LCA, SUR, TTO]
 
 truncate_from: # to exclude unusuald data e.g. chronic inflation periods
   ARG: "2004-01-01"
@@ -54,12 +93,6 @@ target:
   label: "cpi_yoy"
   frequency: "M"
   transform: "none"
-
-# Which forecast to feature in narrative, executive summary, and KPI cards.
-# "best": lowest test-set RMSE individual model.
-# "ensemble": equal-weighted average of models that beat naive_seasonal —
-# more robust but slightly higher RMSE.  Falls back to "best" when no ensemble.
-headline_model: "best"
 
 # Central-bank inflation target — drawn as a dashed green line on each chart
 # and used in the executive summary's "vs target" column.
@@ -93,7 +126,8 @@ exog:
 parameters:
   lags: 12
   test: 12
-  horizon: 12
+  horizon: 21
+  forecast_end: "2027-12-01"
   seed: 0
 
 models:
@@ -103,6 +137,7 @@ models:
   - linreg
   - random_forest
   - theta
+  - ao_benchmark
 
 output:
   html: true
