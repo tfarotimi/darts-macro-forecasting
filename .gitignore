@@ -1,7 +1,13 @@
-# outputs/
-# artifacts/
-# __pycache__/
-# *.pyc
-# .env
-# .claude
-# appmap.log
+# bytecode
+__pycache__/
+*.py[cod]
+
+# Excel lock files
+~$*
+**/~$*
+
+# local-only artifacts
+data/backups/
+.claude/
+appmap.log
+.env
