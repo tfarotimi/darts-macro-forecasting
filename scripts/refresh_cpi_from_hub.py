@@ -8,8 +8,15 @@ manual copy-paste from the working file, so the forecasting target stays in
 sync with the data hub.
 
 What it touches / preserves:
-    - UPDATED:   the 33 ISO-3 country columns (hub value wins where present,
-                 existing file value kept where the hub has a gap)
+    - UPDATED:   the 33 ISO-3 country columns. Precedence is vintage-aware:
+                 the hub value wins only in the trailing --hub-wins-months
+                 window (default 24), where source revisions are current and
+                 the manual process copied from the same Alphacast feed.
+                 For older history the existing file value wins — it comes
+                 from the CEPAL working copy, whose historical vintage
+                 materially diverges from Alphacast for several countries
+                 (observed 2026-07: HTI up to 10.7pp, GUY 16pp, ARG 5pp).
+                 Hub values fill NaN gaps at any date.
     - EXTENDED:  the date index, forward to the hub's latest month
     - PRESERVED: everything else verbatim — md_* published medians, R01/R02/
                  SUR10/CEN09/CEN10/CAR13/R07 aggregates, PMC_* columns.
@@ -112,7 +119,8 @@ def check_cache_age(max_age_days: int) -> None:
               f"{HUB_ROOT} with:  python report.py run --no-email --no-open")
 
 
-def refresh(config_path: Path, dry_run: bool, max_age_days: int) -> None:
+def refresh(config_path: Path, dry_run: bool, max_age_days: int,
+            hub_wins_months: int = 24) -> None:
     if not HUB_CACHE.exists():
         sys.exit(f"Hub cache not found: {HUB_CACHE}\n"
                  "Set DDE_HUB_ROOT (or --hub-root) to your DDE-Data-Hub checkout "
@@ -140,27 +148,30 @@ def refresh(config_path: Path, dry_run: bool, max_age_days: int) -> None:
     out = file_df.reindex(new_idx)
     out.index.name = date_col
 
+    # Hub values take precedence only in this trailing window; before it the
+    # file (CEPAL working-copy vintage) is authoritative and the hub only
+    # fills gaps. See module docstring for the vintage-divergence rationale.
+    recent = out.index >= hub.index.max() - pd.DateOffset(months=hub_wins_months)
+
     n_new_rows = len(out) - len(file_df)
     added, revised, missing = {}, [], []
     for iso in countries:
-        if iso not in out.columns:
-            missing.append(iso)
-            continue
-        if iso not in hub.columns:
+        if iso not in out.columns or iso not in hub.columns:
             missing.append(iso)
             continue
         hub_col = hub[iso].reindex(out.index)
         old_col = out[iso]
-        both = hub_col.notna() & old_col.notna()
-        n_rev = int((hub_col[both] - old_col[both]).abs().gt(REVISION_TOL).sum())
+
+        merged = old_col.combine_first(hub_col)          # history: file wins
+        merged[recent] = hub_col[recent].combine_first(old_col[recent])
+
+        n_rev = int((merged - old_col).abs().gt(REVISION_TOL).sum())
         if n_rev:
             revised.append(f"{iso}({n_rev})")
-        n_add = int((hub_col.notna() & old_col.isna()).sum())
+        n_add = int((merged.notna() & old_col.isna()).sum())
         if n_add:
             added[iso] = n_add
-        # Hub value wins where present; keep the file value where the hub
-        # has a gap (e.g. late reporters) so no history is ever erased.
-        out[iso] = hub_col.combine_first(old_col)
+        out[iso] = merged
 
     print(f"\n  New months appended to the sheet : {n_new_rows}")
     print(f"  Countries with new observations  : "
@@ -203,13 +214,18 @@ def _cli():
     parser.add_argument("--hub-root", default=None,
                         help="Path to the DDE-Data-Hub checkout (default: "
                              "DDE_HUB_ROOT env var, then C:/DS_ML/CEPAL/DDE-Data-Hub)")
+    parser.add_argument("--hub-wins-months", type=int, default=24,
+                        help="Trailing window (months) where hub values override "
+                             "file values; earlier history keeps the file's "
+                             "working-copy vintage (default 24)")
     args = parser.parse_args()
     if args.hub_root:
         global HUB_ROOT, HUB_CACHE, HUB_STATE
         HUB_ROOT = Path(args.hub_root)
         HUB_CACHE = HUB_ROOT / "data/cache/46004_LAC_5/46004_LAC_5.parquet"
         HUB_STATE = HUB_ROOT / "data/cache/46004_LAC_5/state/state_obj.json"
-    refresh(Path(args.config), dry_run=args.dry_run, max_age_days=args.max_age_days)
+    refresh(Path(args.config), dry_run=args.dry_run, max_age_days=args.max_age_days,
+            hub_wins_months=args.hub_wins_months)
 
 
 if __name__ == "__main__":
