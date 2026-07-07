@@ -31,6 +31,7 @@ DDE-Data-Hub repo:  python report.py run --no-email --no-open
 import argparse
 import datetime
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -42,7 +43,9 @@ from src.data import load_config  # noqa: E402
 
 CONFIG_PATH = Path("configs/cpi.yaml")
 
-HUB_ROOT = Path("C:/DS_ML/CEPAL/DDE-Data-Hub")
+# Location of the DDE-Data-Hub repo checkout. Override on other machines with
+# the DDE_HUB_ROOT env var or the --hub-root CLI flag.
+HUB_ROOT = Path(os.environ.get("DDE_HUB_ROOT", "C:/DS_ML/CEPAL/DDE-Data-Hub"))
 HUB_CACHE = HUB_ROOT / "data/cache/46004_LAC_5/46004_LAC_5.parquet"
 HUB_STATE = HUB_ROOT / "data/cache/46004_LAC_5/state/state_obj.json"
 
@@ -110,6 +113,10 @@ def check_cache_age(max_age_days: int) -> None:
 
 
 def refresh(config_path: Path, dry_run: bool, max_age_days: int) -> None:
+    if not HUB_CACHE.exists():
+        sys.exit(f"Hub cache not found: {HUB_CACHE}\n"
+                 "Set DDE_HUB_ROOT (or --hub-root) to your DDE-Data-Hub checkout "
+                 "and run its report once to populate the cache.")
     config = load_config(config_path)
     data_path = Path(config["paths"]["data"])
     sheet = config["paths"]["sheet"]
@@ -193,7 +200,15 @@ def _cli():
                         help="Report what would change without writing")
     parser.add_argument("--max-age-days", type=int, default=35,
                         help="Warn if the hub cache is older than this (default 35)")
+    parser.add_argument("--hub-root", default=None,
+                        help="Path to the DDE-Data-Hub checkout (default: "
+                             "DDE_HUB_ROOT env var, then C:/DS_ML/CEPAL/DDE-Data-Hub)")
     args = parser.parse_args()
+    if args.hub_root:
+        global HUB_ROOT, HUB_CACHE, HUB_STATE
+        HUB_ROOT = Path(args.hub_root)
+        HUB_CACHE = HUB_ROOT / "data/cache/46004_LAC_5/46004_LAC_5.parquet"
+        HUB_STATE = HUB_ROOT / "data/cache/46004_LAC_5/state/state_obj.json"
     refresh(Path(args.config), dry_run=args.dry_run, max_age_days=args.max_age_days)
 
 

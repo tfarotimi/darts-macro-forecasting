@@ -1,0 +1,18 @@
+# Pinned to the working environment (base miniconda, verified 2026-07).
+# darts pulls in scikit-learn/torch; statsforecast is REQUIRED for
+# darts.models.AutoARIMA (missing it -> ImportError at model build).
+darts==0.43.0
+statsforecast==2.0.3
+pandas==2.2.3
+numpy==2.2.6
+scipy==1.15.3
+statsmodels==0.14.6
+PyYAML==6.0.2
+openpyxl==3.1.2
+requests==2.32.4
+plotly==5.14.1
+kaleido==0.2.1
+
+# data-fetch scripts only (scripts/fetch_*.py)
+pandas-datareader==0.10.0
+yfinance==0.2.65
