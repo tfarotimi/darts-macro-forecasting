@@ -53,10 +53,6 @@ def aggregate_regions(results, config, min_year_n=2):
 
     HISTORY_MONTHS = 36  # trailing actual window blended in, matches per-country chart
 
-    # Published source-of-truth regional medians (CPI only). The observed line is
-    # taken straight from these so the report matches the published series exactly.
-    md_pub = pd.DataFrame() if is_gdp else _load_published_medians(config)
-
     region_results = {}
     for region, members in regions.items():
         country_series = {}
@@ -167,28 +163,18 @@ def aggregate_regions(results, config, min_year_n=2):
         ]
         median_fc.name = region
 
-        # Splice in the PUBLISHED median for the observed portion: use CEPAL's
-        # md_<region> verbatim through its last reported month, then our computed
-        # cross-country median for everything after (the forecast). This pins the
-        # observed line to the source of truth — no live-recompute vintage drift —
-        # while keeping our forward path. Limited to the same lookback window the
-        # computed line already spans so the chart range is unchanged.
-        pub = md_pub.get(f"md_{region}")
-        if pub is not None and pub.notna().any():
-            pub = pub.dropna()
-            pub = pub[pub.index >= median_fc.index.min()]
-            if len(pub):
-                cutoff = pub.index[-1]
-                fc_tail = median_fc[median_fc.index > cutoff]
-                median_fc = pd.concat([pub, fc_tail]).sort_index()
-                median_fc.name = region
-                # Recompute the annual table from the spliced line so the yearly
-                # figures match the monthly line the user actually sees.
-                ann_m = median_fc.groupby(median_fc.index.year).mean()
-                n_by_yr = df.groupby(df.index.year).apply(
-                    lambda g: int(g.notna().any().sum()))
-                annual = pd.DataFrame({"median": ann_m}).dropna()
-                annual["n"] = [int(n_by_yr.get(y, len(country_series))) for y in annual.index]
+        # The observed portion is OUR cross-country median of the members' actual
+        # data (skipna — the same rule as CEPAL's md_*, reproduced 99.6-100% on the
+        # working copy's country data). md_* is no longer spliced in; it is only
+        # compared against in src/regional.py (`md_check`), so the regional line is
+        # built entirely from source data. Annual figures are the calendar-year mean
+        # of the monthly line the user actually sees.
+        ann_m = median_fc.groupby(median_fc.index.year).mean()
+        n_by_yr = df.groupby(df.index.year).apply(
+            lambda g: int(g.notna().any().sum()))
+        annual = pd.DataFrame({"median": ann_m}).dropna()
+        annual = annual[annual.index.isin(keep_years)]
+        annual["n"] = [int(n_by_yr.get(y, len(country_series))) for y in annual.index]
 
         region_results[region] = {
             "countries":  list(country_series.keys()),

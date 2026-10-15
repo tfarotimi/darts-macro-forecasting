@@ -11,3 +11,6 @@ data/backups/
 .claude/
 appmap.log
 .env
+
+# run outputs (each run folder snapshots its own inputs; regenerate with run_round.py)
+outputs/diagnostics/

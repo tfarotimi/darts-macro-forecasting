@@ -1,24 +1,33 @@
 """
-Pull country-specific exogenous variables from FRED and IMF IFS, apply per-
-variable transforms, save raw + transformed to the file configured under
+Pull country-specific exogenous variables from FRED and the IMF SDMX API, apply
+per-variable transforms, save raw + transformed to the file configured under
 exog.exog_data_path.
 
 Output sheets (matches load_country_exog in src/data.py):
     {country}_M, {country}_M_raw
     {country}_Q, {country}_Q_raw
 
+The sheets are MERGED into the workbook (scripts/_exog_io.py): fetched columns
+replace same-named columns, every other column and sheet (er_yoy, cpi_exp, the
+hand-curated {ISO}_Q gap sheets, global_*) is preserved, and a timestamped
+backup is written first.
+
 Usage:
-    pip install pandas-datareader requests
-    python scripts/fetch_country_exog.py
+    python scripts/fetch_country_exog.py [--dry-run]
 """
+import argparse
+import sys
 import time
+import xml.etree.ElementTree as ET
 import numpy as np
 import pandas as pd
 import requests
 from pathlib import Path
 from pandas_datareader import data as pdr
 
-from src.data import load_config
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.data import load_config  # noqa: E402
+from scripts._exog_io import merge_into_workbook  # noqa: E402
 
 CONFIG_PATH = Path("configs/gdp.yaml")
 
@@ -44,29 +53,35 @@ COUNTRY_VARIABLES = {
 }
 
 
-# IMF IFS coverage for LAC — ISO-2 country codes for the SDMX endpoint
-LAC_IFS_COUNTRIES = {
-    "ARG": "AR", "BOL": "BO", "BRA": "BR", "CHL": "CL", "COL": "CO",
-    "ECU": "EC", "PRY": "PY", "PER": "PE", "URY": "UY",
-    "CRI": "CR", "SLV": "SV", "GTM": "GT", "HTI": "HT", "HND": "HN",
-    "MEX": "MX", "NIC": "NI", "PAN": "PA", "DOM": "DO",
-    "ATG": "AG", "BHS": "BS", "BRB": "BB", "BLZ": "BZ", "DMA": "DM",
-    "GRD": "GD", "GUY": "GY", "TTO": "TT", "VEN": "VE",
-    "JAM": "JM", "SUR": "SR", "KNA": "KN", "VCT": "VC", "LCA": "LC",
+# LAC countries to pull from the IMF. The new IMF SDMX API keys countries by
+# ISO-3 directly (the retired IFS API used ISO-2).
+LAC_IMF_COUNTRIES = [
+    "ARG", "BOL", "BRA", "CHL", "COL", "ECU", "PRY", "PER", "URY",
+    "CRI", "SLV", "GTM", "HTI", "HND", "MEX", "NIC", "PAN", "DOM",
+    "ATG", "BHS", "BRB", "BLZ", "DMA", "GRD", "GUY", "TTO", "VEN",
+    "JAM", "SUR", "KNA", "VCT", "LCA",
+]
+
+# IMF series for country-specific macro context, monthly. The legacy IFS API
+# (dataservices.imf.org) was retired; IFS content now lives in topic dataflows
+# on api.imf.org. Each entry maps the old IFS concept to its new dataflow and
+# series key ({c} = '+'-joined ISO-3 list, so one request covers all countries).
+#   label: {dataflow, key, transform, old IFS id}
+IMF_MONTHLY = {
+    "FX_USD":       {"dataflow": "ER",      "key": "{c}.XDC_USD.PA_RT.M",
+                     "transform": "log_diff"},   # was ENDA_XDC_USD_RATE (period avg)
+    "POLICY_RATE":  {"dataflow": "MFS_IR",  "key": "{c}.MFS166_RT_PT_A_PT.M",
+                     "transform": "none"},       # was FPOLM_PA
+    "LENDING_RATE": {"dataflow": "MFS_IR",  "key": "{c}.MFS162_RT_PT_A_PT.M",
+                     "transform": "none"},       # was FILR_PA
+    "MONEY_BASE":   {"dataflow": "MFS_CBS", "key": "{c}.S121_L_MB_CBS.XDC.M",
+                     "transform": "log_diff"},   # was FMB_USD; now domestic currency
+    "IND_PROD":     {"dataflow": "PI",      "key": "{c}.IND.IX.M",
+                     "transform": "log_diff"},   # was AIP_IX
 }
 
-# IMF IFS series for country-specific macro context, monthly where possible.
-# Schema: {ifs_id: {label, transform}}
-IFS_MONTHLY = {
-    "ENDA_XDC_USD_RATE": {"label": "FX_USD",       "transform": "log_diff"},
-    "FPOLM_PA":          {"label": "POLICY_RATE",  "transform": "none"},
-    "FILR_PA":           {"label": "LENDING_RATE", "transform": "none"},
-    "FMB_USD":           {"label": "MONEY_BASE",   "transform": "log_diff"},
-    "AIP_IX":            {"label": "IND_PROD",     "transform": "log_diff"},
-}
-
-IFS_BASE = "http://dataservices.imf.org/REST/SDMX_JSON.svc/CompactData/IFS"
-IFS_SLEEP = 0.5   # be polite — IMF API rate-limits aggressively
+IMF_BASE = "https://api.imf.org/external/sdmx/2.1/data/IMF.STA,{dataflow}/{key}"
+IMF_SLEEP = 0.5   # be polite — IMF API rate-limits aggressively
 
 
 def transform_series(s: pd.Series, kind: str) -> pd.Series:
@@ -101,63 +116,73 @@ def fetch_one(sid: str, cfg: dict) -> tuple[pd.Series, pd.Series, str]:
     return raw, trans, out_freq
 
 
-def fetch_ifs_series(iso2: str, ifs_id: str) -> pd.Series | None:
-    """Fetch one IMF IFS monthly series.  Returns None if unavailable."""
-    url = f"{IFS_BASE}/M.{iso2}.{ifs_id}"
+def fetch_imf_series(label: str, cfg: dict, countries: list) -> dict:
+    """Fetch one IMF monthly series for all `countries` in a single request.
+    Returns {iso3: pd.Series}; countries the IMF has no data for are absent."""
+    url = IMF_BASE.format(dataflow=cfg["dataflow"],
+                          key=cfg["key"].format(c="+".join(countries)))
     try:
-        r = requests.get(url, timeout=30)
+        r = requests.get(url, params={"startPeriod": START[:7]},
+                         headers={"Accept": "application/xml"}, timeout=120)
         r.raise_for_status()
-        payload = r.json()
+        root = ET.fromstring(r.content)
     except Exception as e:
-        print(f"    [IFS] HTTP failed for {iso2}/{ifs_id}: {e}")
-        return None
-
-    series = payload.get("CompactData", {}).get("DataSet", {}).get("Series")
-    if not series:
-        return None
-    obs = series.get("Obs", [])
-    if not isinstance(obs, list):
-        obs = [obs]
-
-    rows = []
-    for o in obs:
-        d, v = o.get("@TIME_PERIOD"), o.get("@OBS_VALUE")
-        if not (d and v):
-            continue
-        try:
-            ts = pd.Period(d, freq="M").to_timestamp(how="start")
-            rows.append((ts, float(v)))
-        except Exception:
-            continue
-    if not rows:
-        return None
-    s = pd.DataFrame(rows, columns=["date", "value"]).set_index("date")["value"].sort_index()
-    return s[s.index >= START]
-
-
-def fetch_ifs_country(country_code: str, iso2: str) -> dict:
-    """Pull all IFS series for one country.  Returns same shape as fetch_country()."""
-    buckets = {("M", "raw"): {}, ("M", "trans"): {}}
-    for ifs_id, cfg in IFS_MONTHLY.items():
-        print(f"  IFS {ifs_id:<22} -> {cfg['label']:<14} [{cfg['transform']}]")
-        s = fetch_ifs_series(iso2, ifs_id)
-        time.sleep(IFS_SLEEP)
-        if s is None or s.empty:
-            print(f"    no data")
-            continue
-        raw = s.rename(cfg["label"])
-        trans = transform_series(s, cfg["transform"]).dropna().rename(cfg["label"])
-        buckets[("M", "raw")][cfg["label"]] = raw
-        buckets[("M", "trans")][cfg["label"]] = trans
+        print(f"    [IMF] request failed for {label} ({cfg['dataflow']}): {e}")
+        return {}
 
     out = {}
-    for (freq, kind), series_dict in buckets.items():
-        if not series_dict:
+    # StructureSpecificData: <Series COUNTRY=.. ...><Obs TIME_PERIOD="2025-M06" OBS_VALUE=".."/>
+    for series in root.iter():
+        if not series.tag.endswith("Series"):
             continue
-        df = pd.concat(series_dict.values(), axis=1).sort_index()
-        df.index.name = "date"
-        out[(freq, kind)] = df
+        iso = series.get("COUNTRY")
+        rows = []
+        for o in series:
+            d, v = o.get("TIME_PERIOD"), o.get("OBS_VALUE")
+            if not (d and v):
+                continue
+            try:
+                ts = pd.Period(d.replace("-M", "-"), freq="M").to_timestamp(how="start")
+                rows.append((ts, float(v)))
+            except Exception:
+                continue
+        if iso and rows:
+            s = (pd.DataFrame(rows, columns=["date", "value"])
+                   .set_index("date")["value"].sort_index())
+            out[iso] = s[s.index >= START]
     return out
+
+
+def fetch_imf_all(countries: list) -> dict:
+    """Pull every IMF_MONTHLY series for all countries. Returns
+    {iso3: {(freq, kind): DataFrame}} — same per-country shape as fetch_country()."""
+    per_label = {}
+    for label, cfg in IMF_MONTHLY.items():
+        print(f"IMF {cfg['dataflow']:<8} {cfg['key'].format(c='*'):<26} -> {label:<14} "
+              f"[{cfg['transform']}]")
+        per_label[label] = fetch_imf_series(label, cfg, countries)
+        print(f"    {len(per_label[label])} countries with data")
+        time.sleep(IMF_SLEEP)
+
+    result = {}
+    for country in countries:
+        buckets = {("M", "raw"): {}, ("M", "trans"): {}}
+        for label, cfg in IMF_MONTHLY.items():
+            s = per_label[label].get(country)
+            if s is None or s.empty:
+                continue
+            buckets[("M", "raw")][label] = s.rename(label)
+            buckets[("M", "trans")][label] = (
+                transform_series(s, cfg["transform"]).dropna().rename(label))
+        out = {}
+        for (freq, kind), series_dict in buckets.items():
+            if not series_dict:
+                continue
+            df = pd.concat(series_dict.values(), axis=1).sort_index()
+            df.index.name = "date"
+            out[(freq, kind)] = df
+        result[country] = out
+    return result
 
 
 def fetch_country(country: str, variables: dict) -> dict:
@@ -200,35 +225,45 @@ def merge_sources(*source_dicts):
     return merged
 
 
-def main():
-    countries = sorted(set(LAC_IFS_COUNTRIES.keys()) | set(COUNTRY_VARIABLES.keys()))
-    with pd.ExcelWriter(OUTPUT_PATH) as w:
-        for country in countries:
-            print(f"\n=== {country} ===")
+def main(dry_run: bool = False, existing_only: bool = False):
+    countries = sorted(set(LAC_IMF_COUNTRIES) | set(COUNTRY_VARIABLES.keys()))
+    imf_data = fetch_imf_all(LAC_IMF_COUNTRIES)
 
-            fred_data = {}
-            if country in COUNTRY_VARIABLES and COUNTRY_VARIABLES[country]:
-                print(f" FRED:")
-                fred_data = fetch_country(country, COUNTRY_VARIABLES[country])
+    sheets = {}
+    for country in countries:
+        print(f"\n=== {country} ===")
 
-            ifs_data = {}
-            if country in LAC_IFS_COUNTRIES:
-                print(f" IMF IFS ({LAC_IFS_COUNTRIES[country]}):")
-                ifs_data = fetch_ifs_country(country, LAC_IFS_COUNTRIES[country])
+        fred_data = {}
+        if country in COUNTRY_VARIABLES and COUNTRY_VARIABLES[country]:
+            print(f" FRED:")
+            fred_data = fetch_country(country, COUNTRY_VARIABLES[country])
 
-            combined = merge_sources(fred_data, ifs_data)
-            if not combined:
-                print(f"  no data for {country}")
-                continue
+        combined = merge_sources(fred_data, imf_data.get(country, {}))
+        if not combined:
+            print(f"  no data for {country}")
+            continue
 
-            for (freq, kind), df in combined.items():
-                suffix = "_raw" if kind == "raw" else ""
-                sheet = f"{country}_{freq}{suffix}"
-                df.reset_index().to_excel(w, sheet_name=sheet, index=False)
-                print(f"  wrote {sheet}: {len(df.columns)} cols, {len(df)} rows")
+        for (freq, kind), df in combined.items():
+            suffix = "_raw" if kind == "raw" else ""
+            sheet = f"{country}_{freq}{suffix}"
+            sheets[sheet] = df
+            print(f"  fetched {sheet}: {len(df.columns)} cols, {len(df)} rows")
 
-    print(f"\noutput: {OUTPUT_PATH}")
+    if not sheets:
+        print("\nNothing fetched — workbook left untouched.")
+        return
+    print(f"\nMerging into {OUTPUT_PATH}:")
+    merge_into_workbook(OUTPUT_PATH, sheets, date_col=config["exog"]["date_col"],
+                        dry_run=dry_run, existing_only=existing_only)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(
+        description="Fetch country covariates and merge them into the exog workbook")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Fetch and report column changes without writing")
+    parser.add_argument("--existing-only", action="store_true",
+                        help="Only refresh columns already in the workbook; never add "
+                             "sheets or columns (routine refresh, no new covariates)")
+    args = parser.parse_args()
+    main(dry_run=args.dry_run, existing_only=args.existing_only)

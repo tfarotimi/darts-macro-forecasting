@@ -37,6 +37,44 @@ class AtkesonOhanian(LocalForecastingModel):
         return self._build_forecast_series(forecast)
 
 
+class TargetConvergence(LocalForecastingModel):
+    """Convergence to the central-bank target: an AR(1) on the gap between
+    inflation and the official target, with the long-run level FIXED at the target
+    (ARIMA estimates its own mean from the past instead).
+
+        gap_t = phi * gap_{t-1} + e_t,   gap = inflation - target
+        forecast_h = target + phi**h * gap_T
+
+    phi is estimated by least squares on the training window (clipped to [0, 0.999]);
+    each month closes (1 - phi) of the remaining gap. Only built for countries
+    with a target in `country_target` or an `implied_anchor` (forecast.forecast_series)."""
+
+    def __init__(self, target=0.0):
+        super().__init__()
+        self.target = float(target)
+        self.phi = None
+        self.last_gap = None
+
+    @property
+    def supports_multivariate(self):
+        return False
+
+    def fit(self, series, verbose=None):
+        super().fit(series, verbose=verbose)
+        gap = series.values(copy=False).flatten() - self.target
+        x, y = gap[:-1], gap[1:]
+        denom = float(np.dot(x, x))
+        self.phi = float(np.clip(np.dot(x, y) / denom, 0.0, 0.999)) if denom > 0 else 0.0
+        self.last_gap = float(gap[-1])
+        return self
+
+    def predict(self, n, num_samples=1, verbose=None, show_warnings=True, random_state=None):
+        super().predict(n, num_samples, verbose=verbose)
+        h = np.arange(1, n + 1)
+        fc = self.target + self.last_gap * self.phi ** h
+        return self._build_forecast_series(fc.reshape(-1, 1))
+
+
 def build_models(model_names, config):
     """Model suite. NaiveSeasonal and ao_benchmark are benchmark-only (excluded
     from the ensemble blend and from best_model selection — see ensemble.py)."""
@@ -48,7 +86,11 @@ def build_models(model_names, config):
 
 
     registry = {
-        "naive_seasonal": NaiveSeasonal(K=seasonal_k),
+        # Random walk ("stays where it is"): K=1. The targets carry no seasonality
+        # (CPI is YoY, GDP is SA growth), so a K=12/4 seasonal naive just replays
+        # last year's level — it jumped e.g. JAM 7.9% -> 2.1% at the origin. On YoY
+        # data this is also what the Atkeson-Ohanian benchmark amounts to.
+        "naive_seasonal": NaiveSeasonal(K=1),
         "ets":            ExponentialSmoothing(),
         "auto_arima":     AutoARIMA(max_p=3, max_q=3, max_order=5),
         "theta":          Theta(season_mode=SeasonalityMode.ADDITIVE),
@@ -64,6 +106,9 @@ def build_models(model_names, config):
                               random_state=seed,
                           ),
     }
+    if "target_ar" in model_names:
+        # forecast_series sets _target_value (and drops target_ar where there is none)
+        registry["target_ar"] = TargetConvergence(target=config.get("_target_value", 0.0))
 
     return {name: registry[name] for name in model_names}
 

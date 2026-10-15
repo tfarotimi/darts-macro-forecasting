@@ -7,9 +7,7 @@ paths:
   data: "data/lac_gdp.xlsx"
   sheet: "Sheet1"
   date_col: "date"
-  output_dir: "outputs/"
-  artifacts_dir: "artifacts/params/gdp/"
-  diag_dir: "outputs/diagnostics/"
+  diag_dir: "outputs/diagnostics/gdp/"
 
 countries: &countries
   - ARG
@@ -73,6 +71,13 @@ regions:
   CAR13: [ATG, BHS, BRB, BLZ, DMA, GRD, GUY, TTO, JAM, LCA, VCT]
   R07:   [ATG, BHS, BRB, BLZ, DMA, GRD, GUY, TTO, JAM, LCA, VCT]
 
+# Published regional forecasts are always the bottom-up MEDIAN of the member
+# countries' headline forecasts. regional_benchmark additionally forecasts each
+# regional median series directly and backtests bottom-up vs direct vs naive
+# (report + Excel 'regional_benchmark'), for reference only. Set false to skip
+# it and save run time (~1/3 extra on a full round).
+regional_benchmark: true
+
 truncate_from: # to exclude unusuald data e.g. chronic inflation periods
   ARG: "2003-01-01"
   BRA: "1995-01-01"
@@ -91,6 +96,7 @@ target:
   label: "gdp_yoy"
   frequency: "Q"
   transform: "log"
+  weo_indicator: "NGDP_RPCH"   # IMF WEO real GDP growth, for the report's WEO comparison
 
 # Potential / trend GDP growth (% YoY) — drawn as a dashed green reference line
 # on each chart and used in the executive summary's "vs potential" column.
@@ -148,8 +154,13 @@ models:
   - theta
   - ao_benchmark
 
-output:
-  html: true
-  excel: true
-  pdf: true
-  save_params: true
+# Report presentation. Countries left out of cross-country charts only.
+report:
+  exclude_from_charts: []
+  low_trust_countries: []
+  trust:
+    high_skill: 0.20
+    high_p: 0.10
+    medium_skill: 0.05
+    region_high_skill: 0.20
+    region_medium_skill: 0.05

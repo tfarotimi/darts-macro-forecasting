@@ -7,17 +7,25 @@ Output sheets:
     global_M, global_M_raw   — monthly variables
     global_Q, global_Q_raw   — quarterly variables
 
+The sheets are MERGED into the workbook (scripts/_exog_io.py): fetched columns
+replace same-named columns, every other column and sheet (the hand-curated
+{ISO}_* sheets) is preserved, and a timestamped backup is written first.
+
 Usage:
-    pip install pandas-datareader
-    python scripts/fetch_global_exog.py
+    python scripts/fetch_global_exog.py [--dry-run]
 """
+import argparse
 import io
+import sys
 import numpy as np
 import pandas as pd
 import requests
 from pathlib import Path
 from pandas_datareader import data as pdr
-from src.data import load_config
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.data import load_config  # noqa: E402
+from scripts._exog_io import merge_into_workbook  # noqa: E402
 
 
 CONFIG_PATH = Path("configs/gdp.yaml")
@@ -104,7 +112,7 @@ def fetch_gscpi(url: str) -> pd.Series:
     return s.rename("GSCPI")
 
 
-def main():
+def main(dry_run: bool = False, existing_only: bool = False):
     buckets = {"M": {"raw": {}, "trans": {}}, "Q": {"raw": {}, "trans": {}}}
 
     for sid, cfg in VARIABLES.items():
@@ -127,21 +135,32 @@ def main():
         except Exception as e:
             print(f"  failed: {e}")
 
-    # OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with pd.ExcelWriter(OUTPUT_PATH) as w:
-        for freq in ("M", "Q"):
-            if not buckets[freq]["trans"]:
-                continue
-            trans_df = pd.concat(buckets[freq]["trans"].values(), axis=1).sort_index()
-            raw_df = pd.concat(buckets[freq]["raw"].values(), axis=1).sort_index()
-            trans_df.index.name = "date"
-            raw_df.index.name = "date"
-            trans_df.reset_index().to_excel(w, sheet_name=f"global_{freq}", index=False)
-            raw_df.reset_index().to_excel(w, sheet_name=f"global_{freq}_raw", index=False)
-            print(f"  wrote global_{freq}: {len(trans_df.columns)} cols, {len(trans_df)} rows")
+    sheets = {}
+    for freq in ("M", "Q"):
+        if not buckets[freq]["trans"]:
+            continue
+        trans_df = pd.concat(buckets[freq]["trans"].values(), axis=1).sort_index()
+        raw_df = pd.concat(buckets[freq]["raw"].values(), axis=1).sort_index()
+        trans_df.index.name = "date"
+        raw_df.index.name = "date"
+        sheets[f"global_{freq}"] = trans_df
+        sheets[f"global_{freq}_raw"] = raw_df
 
-    print(f"\noutput: {OUTPUT_PATH}")
+    if not sheets:
+        print("\nNothing fetched — workbook left untouched.")
+        return
+    print(f"\nMerging into {OUTPUT_PATH}:")
+    merge_into_workbook(OUTPUT_PATH, sheets, date_col=config["exog"]["date_col"],
+                        dry_run=dry_run, existing_only=existing_only)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(
+        description="Fetch global covariates and merge them into the exog workbook")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Fetch and report column changes without writing")
+    parser.add_argument("--existing-only", action="store_true",
+                        help="Only refresh columns already in the workbook; never add "
+                             "sheets or columns (routine refresh, no new covariates)")
+    args = parser.parse_args()
+    main(dry_run=args.dry_run, existing_only=args.existing_only)

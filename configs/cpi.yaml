@@ -7,12 +7,10 @@ paths:
   data: "data/lac_cpi.xlsx"
   sheet: "Sheet1"
   date_col: "date"
-  output_dir: "outputs/"
-  artifacts_dir: "artifacts/params/cpi/"
   diag_dir: "outputs/diagnostics/cpi/"
 
 # All 33 LAC countries CEPAL publishes CPI for. Grouped by the source's
-# Cod3reg classification (IPCg_m_via sheet of lac_cpi_working_copy): South
+# Cod3reg classification (from CEPAL's former working copy, IPCg_m_via): South
 # America, Central America, Caribbean. Forecasting the full set is required for
 # the regional medians to reconcile with CEPAL's published md_* series — a
 # reduced set shifts the median and breaks at the actual→forecast seam.
@@ -66,7 +64,7 @@ force_naive:
 # Regional aggregates — cross-country MEDIAN of each country's headline forecast
 # (forecast-then-aggregate). Memberships match CEPAL's official region codes
 # exactly (reverse-engineered from and validated against the md_* columns in
-# lac_cpi_working_copy over 400+ months: R01/CEN09/CEN10 100%, the rest 99.8%).
+# CEPAL's former working copy over 400+ months: R01/CEN09/CEN10 100%, the rest 99.8%).
 regions:
   # R01 — Latin America & the Caribbean (ALC): all 33
   R01:   [ARG, BOL, BRA, CHL, COL, ECU, PRY, PER, URY, VEN,
@@ -85,6 +83,13 @@ regions:
   CAR13: [ATG, BHS, BRB, BLZ, DMA, GRD, GUY, JAM, KNA, VCT, LCA, SUR, TTO]
   R07:   [ATG, BHS, BRB, BLZ, DMA, GRD, GUY, JAM, KNA, VCT, LCA, SUR, TTO]
 
+# Published regional forecasts are always the bottom-up MEDIAN of the member
+# countries' headline forecasts. regional_benchmark additionally forecasts each
+# regional median series directly and backtests bottom-up vs direct vs naive
+# (report + Excel 'regional_benchmark'), for reference only. Set false to skip
+# it and save run time (~1/3 extra on a full round).
+regional_benchmark: true
+
 truncate_from: # to exclude unusuald data e.g. chronic inflation periods
   ARG: "2004-01-01"
   BRA: "2004-01-01"
@@ -93,6 +98,7 @@ target:
   label: "cpi_yoy"
   frequency: "M"
   transform: "none"
+  weo_indicator: "PCPIPCH"     # IMF WEO CPI inflation, for the report's WEO comparison
 
 # Central-bank inflation target — drawn as a dashed green line on each chart
 # and used in the executive summary's "vs target" column.
@@ -110,12 +116,34 @@ country_target:
   DOM: 4.0
   CRI: 3.0
   JAM: 5.0
-  NIC: 7.0   # managed crawl, approximate
   TTO: 3.0
   GUY: 5.0
-  # ARG, BOL, VEN, HTI, SUR — no formal target (omit)
-  # ECU, PAN, SLV — dollarized (tracks ~2% US inflation, omitted)
-  # ATG, BHS, BRB, BLZ, DMA, GRD, KNA, VCT, LCA — USD/EUR pegs, ~2%
+  # ARG, BOL, VEN, HTI, SUR, CUB — no formal target and no anchor (omit)
+  # NIC, dollarised and USD-pegged economies — no formal target: see implied_anchor
+
+# Implied inflation anchors for economies WITHOUT a formal target, used only by the
+# convergence-to-target model (target_ar) and drawn on charts as "anchor", never as
+# "target". Each is a documented nominal anchor, not a policy announcement:
+#   - Dollarised (ECU, SLV, PAN) and USD pegs (BHS, BLZ, BRB, ECCU: ATG, DMA, GRD,
+#     KNA, LCA, VCT): tradable prices follow US inflation -> ~2%.
+#   - NIC: the BCN anchors prices with the cordoba crawl, 0% since Jan 2024 (kept at
+#     0% for 2026); prices follow crawl + international inflation. BCN projects
+#     2.5-3.5% (Informe de Politica Monetaria y Cambiaria) -> 3.0%.
+# target_ar still has to beat no-change in the backtest to be used.
+implied_anchor:
+  ECU: 2.0
+  SLV: 2.0
+  PAN: 2.0
+  BHS: 2.0
+  BLZ: 2.0
+  BRB: 2.0
+  ATG: 2.0
+  DMA: 2.0
+  GRD: 2.0
+  KNA: 2.0
+  LCA: 2.0
+  VCT: 2.0
+  NIC: 3.0
 
 # ************* EXOGENOUS VARIABLES *******************
 exog:
@@ -137,10 +165,22 @@ models:
   - linreg
   - random_forest
   - theta
+  - target_ar        # convergence to target / implied anchor (countries in country_target or implied_anchor)
   - ao_benchmark
 
-output:
-  html: true
-  excel: true
-  pdf: true
-  save_params: true
+# Report presentation. Countries left out of cross-country charts only (they stay
+# in every regional median, in their country detail and in all tables): extreme or
+# unreliable forecasts that would distort the scale.
+report:
+  exclude_from_charts: [VEN, ARG, CUB, HTI, SUR]
+  # Reliability rating (key figures, charts, country blocks, Excel). Countries on
+  # this list are always rated low; the others are rated from the backtest.
+  low_trust_countries: [VEN, ARG, CUB, HTI, SUR]
+  # Economies always named in the report summary.
+  key_countries: [BRA, MEX, COL, CHL, PER, ARG]
+  trust:
+    high_skill: 0.20          # country "high": >= 20% more accurate than no-change ...
+    high_p: 0.10              # ... and Diebold-Mariano p < 0.10
+    medium_skill: 0.05        # below this gain a country is rated low
+    region_high_skill: 0.20   # region "high": bottom-up >= 20% better than regional no-change
+    region_medium_skill: 0.05 # region "medium": >= 5% better

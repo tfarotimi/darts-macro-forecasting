@@ -8,6 +8,9 @@ from src.data import build_future_covariates, reconstruct_levels
 from src.models import build_models, fit_predict
 
 
+TREE_MODELS = ("random_forest",)   # models the leaf-exhaustion check applies to
+
+
 def _is_degenerate(fc_series, lags, tol=1e-4):
     """Detect leaf-exhaustion / fixed-point convergence in a multi-step forecast.
 
@@ -327,7 +330,11 @@ def ensemble(country, series_raw, series, leaderboard, config,
             excluded[name] = "fit failed on full series"
             continue
 
-        if _is_degenerate(fc.to_series(), lags):
+        # Only tree models can collapse onto a repeating leaf value. A flat path is
+        # the design of the benchmarks (random-walk naive, Atkeson-Ohanian) and a
+        # normal outcome for ARIMA/ETS converging to their long-run level, so they
+        # are not checked (checking them threw out the naive fallback itself).
+        if name in TREE_MODELS and _is_degenerate(fc.to_series(), lags):
             print(f"  [degenerate] {name} converged to a fixed point after {lags} steps — excluded")
             excluded[name] = "forecast collapsed to a fixed point"
             continue
@@ -385,6 +392,21 @@ def ensemble(country, series_raw, series, leaderboard, config,
     # "ensemble" never disagree, and a short-horizon RMSE win can't surface a
     # forecast nothing else would touch.
     naive_rmse = leaderboard["rmse_yoy_pp"].get("naive_seasonal", np.inf)
+
+    # Origin-jump check: a model whose FIRST forecast step lands far from the latest
+    # actual has mis-estimated the level (e.g. theta for ARG fitted through the
+    # 2023-24 surge: 33.7% actual -> 59.5% next month). Measured in YoY % units;
+    # tolerance = max(2pp, 5x the country's typical |monthly change| over 5 years).
+    if target_lbl == "gdp_yoy":
+        obs_disp = (series_raw.pct_change(4) * 100).dropna()
+        disp = fcs_yoy
+    else:
+        obs_disp = (observed if observed is not None else series).dropna()
+        disp = fcs
+    last_obs = float(obs_disp.iloc[-1]) if len(obs_disp) else np.nan
+    typ_chg = float(obs_disp.diff().dropna().iloc[-60:].abs().median()) if len(obs_disp) > 2 else 0.0
+    jump_tol = max(2.0, 5 * typ_chg)
+
     ensemble_members = []
     for n in leaderboard.index:
         if n not in fcs or n in ("naive_seasonal", "ao_benchmark", "ensemble"):
@@ -395,6 +417,14 @@ def ensemble(country, series_raw, series, leaderboard, config,
             print(f"  [deflation-excl] {n} excluded — forecast implies sustained deflation")
             excluded[n] = "forecast implies sustained deflation (>2% for 3+ months)"
             continue
+        first = disp.get(n)
+        if first is not None and len(first) and not np.isnan(last_obs):
+            jump = float(first.iloc[0]) - last_obs
+            if abs(jump) > jump_tol:
+                print(f"  [origin-jump-excl] {n} excluded — first forecast {jump:+.1f}pp from latest actual")
+                excluded[n] = (f"forecast starts {jump:+.1f}pp from the latest actual "
+                               f"(limit ±{jump_tol:.1f}pp)")
+                continue
         ensemble_members.append(n)
 
     # leaderboard.index is already sorted ascending by RMSE, so the first

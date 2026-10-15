@@ -21,17 +21,19 @@ def load_config(path):
               return yaml.safe_load(f)
 
 
-def fetch_weo_forecasts(countries):
-    """Pull CPI inflation forecasts from IMF WEO via the public DataMapper API.
-    Returns {iso3: {year: pct}} for years 2024+.  Empty dict on failure."""
+def fetch_weo_forecasts(countries, indicator="PCPIPCH"):
+    """Pull IMF WEO forecasts via the public DataMapper API.  `indicator` is the
+    WEO code matching the target: PCPIPCH (CPI inflation, annual avg %) or
+    NGDP_RPCH (real GDP growth, %).  Returns {iso3: {year: pct}} for years 2024+.
+    Empty dict on failure."""
     import requests
     try:
         r = requests.get(
-            "https://www.imf.org/external/datamapper/api/v1/PCPIPCH",
+            f"https://www.imf.org/external/datamapper/api/v1/{indicator}",
             timeout=20,
         )
         r.raise_for_status()
-        vals = r.json()["values"]["PCPIPCH"]
+        vals = r.json()["values"][indicator]
         return {
             c: {int(yr): float(v) for yr, v in vals[c].items() if int(yr) >= 2024}
             for c in countries if c in vals
@@ -153,9 +155,12 @@ def load_global_exog(config: dict):
 
     return pd.concat(dfs, axis = 1)
 
-def load_country_exog(country, config):
-    """Load country-specific exogenous covariates, normalise to month-end index."""
-    exog_path = config["exog"]["exog_data_path"]
+def load_country_exog(country, config, path=None):
+    """Load country-specific exogenous covariates, normalise to month-end index.
+    `path` overrides exog.exog_data_path — e.g. the Phillips-curve notebooks read
+    the gap sheets from data/phillips_curve_inputs.xlsx, which the forecasting
+    pipeline deliberately does not load."""
+    exog_path = path or config["exog"]["exog_data_path"]
     date = config["exog"]["date_col"]
     target_freq = config["target"]["frequency"]
 
@@ -187,7 +192,11 @@ def prune_vif(df, threshold = 5.0):
         clean = df[cols].dropna()
         if len(cols) <= 1:
             break
-        vifs = [variance_inflation_factor(clean.values, i) for i in range(len(cols))]
+        # VIF needs an intercept in the design matrix: without one statsmodels
+        # computes an uncentered R^2, so any regressor with a non-zero mean
+        # (expectations, FEDFUNDS, VIX levels) looks collinear and was dropped.
+        X = np.column_stack([np.ones(len(clean)), clean.values])
+        vifs = [variance_inflation_factor(X, i + 1) for i in range(len(cols))]
         max_vif = max(vifs)
         if max_vif < threshold:
             break

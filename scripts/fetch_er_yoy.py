@@ -7,13 +7,18 @@ Pegged / dollarized currencies will have near-zero variance and will be dropped
 by VIF pruning or significance screening in the pipeline automatically.
 
 Usage:
-    python scripts/fetch_er_yoy.py
+    python scripts/fetch_er_yoy.py [--dry-run] [--existing-only]
 """
+import argparse
+import sys
 import time
 import warnings
 import numpy as np
 import pandas as pd
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts._exog_io import merge_into_workbook  # noqa: E402
 
 EXOG_PATH = Path("data/lac_exog.xlsx")
 START = "1995-01-01"
@@ -74,14 +79,10 @@ def er_yoy_from_level(level: pd.Series) -> pd.Series:
 def load_existing_sheets() -> dict[str, pd.DataFrame]:
     if not EXOG_PATH.exists():
         return {}
-    sheets = {}
-    xl = pd.ExcelFile(EXOG_PATH)
-    for name in xl.sheet_names:
-        sheets[name] = xl.parse(name)
-    return sheets
+    return pd.read_excel(EXOG_PATH, sheet_name=None)
 
 
-def main():
+def main(dry_run: bool = False, existing_only: bool = False):
     try:
         existing = load_existing_sheets()
     except Exception as e:
@@ -89,9 +90,7 @@ def main():
         print("Close the file in Excel if it is open, then retry.")
         return
 
-    new_sheets = dict(existing)
-    updated = []
-
+    sheets = {}
     for iso3, ticker in FX_TICKERS.items():
         sheet_name = f"{iso3}_M"
 
@@ -115,43 +114,25 @@ def main():
         er = er_yoy_from_level(level)
         er.name = "er_yoy"
         print(f"OK  ({len(er)} obs, {er.index[0].date()} – {er.index[-1].date()})")
+        sheets[sheet_name] = er.to_frame()
 
-        if sheet_name in new_sheets:
-            df = new_sheets[sheet_name].copy()
-            if "date" in df.columns:
-                df["date"] = pd.to_datetime(df["date"])
-                df = df.set_index("date")
-            if "er_yoy" in df.columns:
-                df = df.drop(columns=["er_yoy"])
-            er_aligned = er.reindex(df.index)
-            df["er_yoy"] = er_aligned.values
-            df = df.reset_index()
-        else:
-            df = er.reset_index()
-            df.columns = ["date", "er_yoy"]
-
-        new_sheets[sheet_name] = df
-        updated.append(iso3)
-
-    if not updated:
+    if not sheets:
         print("\nNo new data fetched — nothing to write.")
         return
 
-    print(f"\nUpdated: {updated}")
-    print(f"Writing {EXOG_PATH} ...")
-    try:
-        with pd.ExcelWriter(EXOG_PATH, engine="openpyxl") as w:
-            for sheet, df in new_sheets.items():
-                df.to_excel(w, sheet_name=sheet, index=False)
-        print("Done.")
-    except PermissionError:
-        fallback = EXOG_PATH.with_name("lac_exog_er_updated.xlsx")
-        print(f"  Permission denied (file open in Excel?) — writing to {fallback} instead.")
-        with pd.ExcelWriter(fallback, engine="openpyxl") as w:
-            for sheet, df in new_sheets.items():
-                df.to_excel(w, sheet_name=sheet, index=False)
-        print(f"  Close Excel, then rename {fallback.name} → lac_exog.xlsx")
+    # Merge-safe write (scripts/_exog_io.py): er_yoy is replaced and EXTENDED to
+    # the newest month (the old reindex-onto-existing-dates write never added
+    # months); every other column and sheet is kept; a backup is written first.
+    print(f"\nMerging into {EXOG_PATH}:")
+    merge_into_workbook(EXOG_PATH, sheets, date_col="date", dry_run=dry_run,
+                        existing_only=existing_only)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Fetch er_yoy and merge it into the exog workbook")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Fetch and report column changes without writing")
+    parser.add_argument("--existing-only", action="store_true",
+                        help="Only refresh sheets/columns already in the workbook")
+    args = parser.parse_args()
+    main(dry_run=args.dry_run, existing_only=args.existing_only)

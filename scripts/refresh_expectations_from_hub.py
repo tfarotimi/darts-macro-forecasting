@@ -9,7 +9,7 @@ This script injects that panel into the {ISO}_M sheets that
 load_country_exog() reads, so the Phillips-curve notebook template runs for
 all five countries unchanged.
 
-Behavior mirrors refresh_cpi_from_hub.py:
+Behavior mirrors refresh_cpi_from_sources.py:
   - timestamped backup of lac_exog.xlsx to data/backups/ before writing
   - hub value wins on overlap, existing file value kept where hub has a gap
   - every other sheet in the workbook is preserved as-is

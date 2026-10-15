@@ -1,10 +1,10 @@
 print("importing libraries and modules...")
-from src.data import load_config, load_country, apply_transform, build_future_covariates, fetch_weo_forecasts
+from src.data import load_config, load_country, apply_transform, fetch_weo_forecasts
 from src.models import Path
-from src.evaluation import evaluate_models
-from src.ensemble import ensemble, select_exog
+from src.forecast import forecast_series
 from src.output import display_results, aggregate_regions, display_region_aggregates
-from src.report import build_html_report, build_excel_dump
+from src.regional import add_regional_benchmark, display_regional_benchmark
+from src.report import build_html_report, build_excel_dump, build_forecast_tables, output_names
 
 import argparse
 import pandas as pd
@@ -34,7 +34,6 @@ def run_country(country, config):
     if country in (config.get("force_naive") or []):
         model_names = ["naive_seasonal"]
         print(f"  [force_naive] {country} restricted to naive_seasonal")
-    n_test = config["parameters"]["test"]
     transform = config["target"]["transform"]
     freq = config["target"]["frequency"]
 
@@ -60,82 +59,55 @@ def run_country(country, config):
     if freq == "M":
         series = series.interpolate(method="time", limit_area="inside")
 
-    train, test = series[:-n_test], series[-n_test:]
-
-    # Dynamic horizon: every country forecasts through the common end date so
-    # regional medians have consistent composition throughout the forecast window.
-    forecast_end = pd.Timestamp(config["parameters"].get("forecast_end", "2027-12-01"))
-    country_horizon = (
-        (forecast_end.year - series.index[-1].year) * 12
-        + (forecast_end.month - series.index[-1].month)
-    )
-    if country_horizon < 1:
-        country_horizon = config["parameters"]["horizon"]
-    config = {**config, "parameters": {**config["parameters"], "horizon": country_horizon}}
-
-
-    cov_ml_train = build_future_covariates(country, train, config)
-    ml_cols = list(cov_ml_train.components)
-
-    arima_cols = select_exog(train, cov_ml_train)
-    print(arima_cols)
-    # arima_cols = ml_cols
-    if list(arima_cols) != ml_cols:
-        cov_arima_train = build_future_covariates(country, train, config, kept_cols=arima_cols)
+    # Observed target in YoY % (the units regional medians are taken in): CPI is
+    # already YoY; GDP levels -> 4-quarter % change.
+    if transform == "log":
+        observed_yoy = (series_raw.pct_change(4) * 100).dropna()
     else:
-        cov_arima_train = cov_ml_train
+        observed_yoy = series_observed
 
-    # Trim series to the more restrictive (ML) covariate start so all models share the same window
-    effective_start = cov_ml_train.start_time()
-    series = series[series.index >= effective_start]
-    train  = train[train.index >= effective_start]
-    test   = test[test.index >= effective_start]
+    # Horizon, covariates, rolling-origin backtest and ensemble are shared with
+    # the direct regional forecasts — see src/forecast.py.
+    return forecast_series(country, series_raw, series, series_observed, config,
+                           model_names, observed_yoy=observed_yoy)
 
-    eval_inputs = {
-        "series_raw":       series_raw,
-        "series":           series,
-        "train":            train,
-        "test":             test,
-        "future_cov_arima": cov_arima_train,
-        "future_cov_ml":    cov_ml_train,
-    }
-
-    leaderboard, test_residuals, errors_by_h = evaluate_models(model_names, eval_inputs, config)
-
-    results = ensemble(country, series_raw, series, leaderboard, config,
-                       arima_cols=arima_cols, ml_cols=ml_cols,
-                       test_residuals=test_residuals, print_summary=True,
-                       observed=series_observed, errors_by_h=errors_by_h)
-
-    return results
-
-if __name__ == "__main__":
-    # create argument parser to allow user to pass in config path from cmd line (e.g. "python pipeline.py --config configs//gdp.yaml")
-    parser = argparse.ArgumentParser(description="Run forecasting pipeline for all countries")
-    parser.add_argument("--config", required=True, help="Path to config file")
-
-    #read config path from argument and load config file
-    args = parser.parse_args()
-
+def main(config_path, output_dir=None):
+    """Run every country, the regional selection, and write report + Excel.
+    Returns {"output_dir", "failed" (countries that raised), "report_ok", "excel_ok"}."""
     print("***** LOADING CONFIG FILE *****")
-    config = load_config(args.config)
+    config = load_config(config_path)
 
     print("[WEO] fetching IMF forecasts ...")
-    weo = fetch_weo_forecasts(config["countries"])
+    weo = fetch_weo_forecasts(config["countries"],
+                              indicator=config["target"].get("weo_indicator", "PCPIPCH"))
     print(f"[WEO] {len(weo)} countries loaded")
 
-    #create new folder for diagnostics imgs each run
-    run_id = datetime.now().strftime("%Y-%m-%d_%H%M")
-
-    output_dir = Path(config["paths"].get("diag_dir", "diagnostics"))/ run_id
+    # One folder per run; a second run in the same minute gets a suffix instead
+    # of overwriting the first.
+    if output_dir is None:
+        base = Path(config["paths"].get("diag_dir", "diagnostics"))
+        run_id = datetime.now().strftime("%Y-%m-%d_%H%M")
+        output_dir, n = base / run_id, 2
+        while output_dir.exists():
+            output_dir, n = base / f"{run_id}_{n}", n + 1
+    output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-
 
     results = {}
 
     # Run all countries, print console summaries.  Charts/diagnostics are
     # rendered into the consolidated report.html below — no per-country files.
+    # Countries listed in the config but with no column in the target workbook (e.g.
+    # GDP for HTI/ATG/BRB: no quarterly source) are skipped as "no data", not failures.
+    _cols = set(pd.read_excel(config["paths"]["data"], sheet_name=config["paths"]["sheet"], nrows=0).columns)
+    _alias = config.get("country_aliases") or {}
+    no_data = [c for c in config['countries'] if _alias.get(c, c) not in _cols]
+    if no_data:
+        print(f"[no data] no column in {config['paths']['data']} for: {', '.join(no_data)} — skipped")
+
     for c in config['countries']:
+        if c in no_data:
+            continue
         print(f"\n ===== Running {c} =====")
         try:
             results[c] = run_country(c, config)
@@ -148,21 +120,60 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"  [display error: {e}]")
 
+    # Published regional forecasts = bottom-up median of the country forecasts.
+    # add_regional_benchmark only scores them against a direct forecast of the
+    # regional median and naive (and checks vs CEPAL's md_*); it never replaces them.
     region_results = aggregate_regions(results, config)
+    region_results = add_regional_benchmark(region_results, results, config)
     display_region_aggregates(region_results)
+    display_regional_benchmark(region_results)
+
+    # Save everything the report needs, so it can be rebuilt without re-forecasting
+    # (python scripts/rebuild_report.py <run folder>).
+    try:
+        import pickle
+        with open(output_dir / "results.pkl", "wb") as f:
+            pickle.dump({"results": results, "region_results": region_results,
+                         "config": config, "weo": weo}, f)
+    except Exception as e:
+        print(f"  [results.pkl not saved: {e}]")
 
     # Consolidated deliverables across all countries
-    report_path = output_dir / "report.html"
+    names = output_names(config, output_dir)
+    report_path = names["report"]
     excel_path  = output_dir / "forecasts.xlsx"
+    report_ok = excel_ok = False
     try:
         build_html_report(results, config, report_path, region_results=region_results, weo=weo)
         print(f"\nHTML report written to {report_path}")
+        report_ok = True
     except Exception as e:
         import traceback; traceback.print_exc()
         print(f"  [report failed: {e}]")
     try:
-        build_excel_dump(results, config, excel_path)
+        build_excel_dump(results, config, excel_path, region_results=region_results)
         print(f"Excel data dump written to {excel_path}")
+        excel_ok = True
     except Exception as e:
         import traceback; traceback.print_exc()
         print(f"  [excel failed: {e}]")
+    try:
+        build_forecast_tables(results, config, names["tables"],
+                              region_results=region_results, weo=weo)
+        print(f"Forecast tables written to {names['tables']}")
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        print(f"  [forecast tables failed: {e}]")
+
+    return {"output_dir": output_dir,
+            "failed": [c for c, r in results.items() if r is None],
+            "no_data": no_data,
+            "report_ok": report_ok, "excel_ok": excel_ok}
+
+
+if __name__ == "__main__":
+    # create argument parser to allow user to pass in config path from cmd line (e.g. "python pipeline.py --config configs//gdp.yaml")
+    parser = argparse.ArgumentParser(description="Run forecasting pipeline for all countries")
+    parser.add_argument("--config", required=True, help="Path to config file")
+    args = parser.parse_args()
+    main(args.config)
