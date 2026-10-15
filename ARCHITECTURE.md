@@ -8,26 +8,38 @@ For each of 33 LAC countries:
 * load cpi yoy series
 * build & project exogenous variables (covariates)
 * do rolling origin evaluation of different models
-* keep the ones that beat naive seasonal benchmark
+* keep the ones that beat the naive (random-walk) benchmark and pass the sanity checks
 * forecast to a common horizon
-* calculate median of countries per region and sub-region
+* per region, take the median of the member countries' forecasts (bottom-up). A direct
+  forecast of the regional median series is backtested alongside it for reference only.
 * create HTML report.
+
+All inputs come from sources: CEPALSTAT + DDE-Data-Hub (CPI), the hub (expectations), IMF / CEPALSTAT
+(GDP), and FRED / IMF / Yahoo (covariates). `run_round.py` refreshes them and runs the
+forecast in one command.
 
 ## 2. Module map (data flow)
 
 ```
-pipeline.py            loop countries, call the stages, write report
+run_round.py           one command: preflight → refresh/fetch data → pipeline → WEO compare → snapshot
+pipeline.py            loop countries, call the stages, regional medians + benchmark, write report
    │
    ├─ src/data.py       load series + exog, transform, project covariates
+   ├─ src/forecast.py   forecast_series: horizon → covariates → backtest → ensemble (countries AND regions)
    ├─ src/models.py     model registry (build_models) + fit_predict + the AO benchmark
    ├─ src/evaluation.py rolling-origin backtest → leaderboard (RMSE, skill, DM)
    ├─ src/ensemble.py   final full-series refit, eligibility gate, ensemble, drivers
    ├─ src/metrics.py    Theil U2, skill score, Diebold-Mariano, bootstrap CI
-   ├─ src/output.py     aggregate_regions → regional medians (+ md_ splice)
-   └─ src/report.py     HTML report (mostly presentation, low methodology)
+   ├─ src/output.py     aggregate_regions → bottom-up regional medians
+   ├─ src/regional.py   regional benchmark: direct + naive vs bottom-up backtest, md_ check
+   └─ src/report.py     HTML report + Excel (mostly presentation, low methodology)
+scripts/               one refresher/fetcher per source; all writes are merge-safe with backups
 ```
 
-`run_country` ([pipeline.py:14](pipeline.py)) calls `load_country` → `apply_transform` → `build_future_covariates` → `evaluate_models` → `ensemble`, and returns a results dict. `__main__` loops all countries, then `aggregate_regions` → `build_html_report`.
+`run_country` ([pipeline.py](pipeline.py)) calls `load_country` → `apply_transform` →
+`forecast_series` (`build_future_covariates` → `evaluate_models` → `ensemble`) and returns
+a results dict. `main` loops over all countries, then runs `aggregate_regions` →
+`add_regional_benchmark` → `build_html_report`.
 
 ## 3. The decisions that actually affect the numbers
 
@@ -39,13 +51,20 @@ These are the ~10 places where a non-obvious choice changes results. This is the
 | **Gap handling** — interpolate internal NaNs for *fitting*, keep gappy series for the *median* | [pipeline.py:59](pipeline.py), [ensemble.py:~350](src/ensemble.py) | Models choke on NaN; but the median must stay NaN-excluded to match `md_*` |
 | **`force_naive`** — Venezuela forecast with naive only | [pipeline.py:34](pipeline.py) | Hyperinflation can't be modelled; it only ever sits at the median's extreme anyway |
 | **Covariate projection** — ARIMA(1,d,0), ADF chooses d∈{0,1} per series | [data.py:222](src/data.py) | Stationary drivers (VIX) mean-revert (d=0); non-stationary (oil, FX) get d=1 |
-| **VIF + significance pruning** of covariates | [data.py:183](src/data.py), [ensemble.py:140](src/ensemble.py) | Drops multicollinear / uninformative exog before fitting |
+| **VIF + significance pruning** of covariates | [data.py](src/data.py) `prune_vif`, [ensemble.py](src/ensemble.py) `select_exog` | Drops multicollinear (VIF ≥ 5) and, for AutoARIMA, insignificant (p > 0.10) exog. VIF is computed **with an intercept**; before 2026-10-14 it wasn't, which inflated VIF for any non-zero-mean series, so `cpi_exp` (VIF ~10–16 instead of ~1.5) and often VIX were always dropped |
 | **Rolling-origin backtest** — 5 expanding windows, stride = horizon, pooled errors | [evaluation.py:14](src/evaluation.py), [evaluation.py:76](src/evaluation.py) | Model selection criterion; non-overlapping windows keep errors ~independent |
-| **Degeneracy check** — flag tree forecasts that collapse to a fixed point | [ensemble.py:11](src/ensemble.py) | RF/tree models exhaust their leaves past `lags` and flatline |
+| **Degeneracy check** — flag tree (random forest) forecasts that collapse to a fixed point; benchmarks and ARIMA/ETS, which legitimately flatten, are not checked (fixed 2026-10-15) | [ensemble.py:11](src/ensemble.py) | RF/tree models exhaust their leaves past `lags` and flatline |
+| **Naive benchmark = random walk** (`NaiveSeasonal(K=1)`, 2026-10-15) | [models.py](src/models.py) | The targets have no seasonality (CPI is YoY, GDP is SA growth). The old K=12/4 seasonal naive replayed last year's level, jumping at the origin (JAM 7.9% → 2.1%), and it was both the gate everyone must beat and the fallback forecast. A random walk on YoY is what Atkeson-Ohanian amounts to |
+| **Convergence-to-target candidate** `target_ar` (2026-10-15) | [models.py](src/models.py), [forecast.py](src/forecast.py) | AR(1) on (inflation − official target): the only model anchored to policy. Competes in the backtest like any other, so it enters a country's ensemble only if it beats no-change there. Built for CPI countries in `country_target`, or, without a formal target, in `implied_anchor`: dollarised and USD-pegged economies at 2% (US inflation), and NIC at 3% (0% córdoba crawl plus international inflation, the BCN's projection). Anchors are labelled "implied anchor", never "target" |
+| **Regional spread band and flat-median note** (2026-10-15) | [report.py](src/report.py) | A median only moves when its middle country moves. When that country has a flat no-change forecast, the regional line is flat (CEN09 was Nicaragua's 3.65%). The chart shows the 25th–75th percentile band of member forecasts, and the summary names the country holding a flat median, so the reader can see it |
+| **Origin-jump exclusion**: drop models whose first step is more than max(2pp, 5× typical monthly change) from the latest actual (2026-10-15) | [ensemble.py](src/ensemble.py) | Catches level mis-estimates that still win the backtest because every model's errors were huge (theta: ARG 33.7% → 59.5%, SUR 8.0% → 25.3%) |
 | **Sustained-deflation exclusion** — drop models implying 3+ months < −2% | [ensemble.py:35](src/ensemble.py) | Extrapolation breakdown; never observed in LAC |
 | **Eligibility gate** — one rule (beat naive + not degenerate + not deflation) governs BOTH "best" and ensemble membership | [ensemble.py:378](src/ensemble.py) | So "best" and "ensemble" can never disagree; falls back to naive if nothing qualifies |
-| **`md_` splice** — observed regional line = CEPAL's published `md_<region>` verbatim, forecast spliced on after | [output.py:169](src/output.py) | Pins history to the source of truth; no live-recompute vintage drift |
+| **Observed regional median computed from country data** (replaced the `md_` splice, 2026-10) | [output.py](src/output.py), [regional.py](src/regional.py) | Skipna cross-country median, the same rule as CEPAL's `md_*`. On the working copy's country data it reproduces `md_*` on 99.6–100% of months. `md_*` is now only a check (`md_check` in report/Excel); any gap reflects **country-data vintage** (hub vs working copy), not method |
+| **Regional forecast = bottom-up median of country forecasts** (2026-10) | [output.py](src/output.py), [regional.py](src/regional.py) | Coherent with the country numbers in the same report, the same statistic as CEPAL's published median history, robust to VEN/ARG outliers. A direct forecast of the median series and naive are backtested on the same origins as a **benchmark only** (`regional_benchmark`); the published number is never replaced |
 | **Region memberships** — from the source's `Cod3reg` codes, validated vs `md_*` | `configs/cpi.yaml` | R01=33, R02=19 (excl. DOM), CAR13=13, SUR10=10 (incl. VEN), etc. |
+| **GDP inputs are all seasonally adjusted** | [refresh_gdp_from_sources.py](scripts/refresh_gdp_from_sources.py) | Official SA where the IMF has it, otherwise STL. The old manual file mixed SA and NSA (GTM/JAM/NIC NSA), which the non-seasonal models fit badly |
+| **Phillips-curve gap sheets are not pipeline inputs** | `data/phillips_curve_inputs.xlsx` | r\*, g, z and the gaps are model outputs or derived series from a separate project. They used to be loaded as CPI covariates for BRA/CHL/COL/MEX/PER |
 
 ## 4. Patterns worth learning (named), and where they live
 
@@ -58,7 +77,8 @@ Learning patterns works best when you attach a name to code you already understa
 - **Guard clauses / early-continue** — the model loop bails per-model (`if degenerate: continue`) instead of nesting. Keeps the happy path flat.
 - **Fail-soft / graceful degradation** — per-country `try/except` in `__main__` so one country can't kill the run; default-initialized returns so an all-fail country degrades instead of crashing.
 - **Fitting-view vs display-view separation** — the gap fix ([pipeline.py:59](pipeline.py)) keeps two versions of a series: interpolated for the model, original for the median. Recognizing when "the model's view" ≠ "the presentation's view" is a genuinely useful instinct.
-- **Override / splice** — `md_` published history + computed forecast ([output.py:169](src/output.py)). A general move: authoritative source for what you have, computed for what you don't.
+- **Vintage-aware splice** — the CPI and GDP refreshers take recent periods from the live source and keep or chain-link older history ([refresh_cpi_from_sources.py](scripts/refresh_cpi_from_sources.py), [refresh_gdp_from_sources.py](scripts/refresh_gdp_from_sources.py)). A general move: authoritative source for what you have, a controlled rule for where vintages disagree.
+- **Same evaluation for competing designs** — bottom-up and direct regional forecasts are judged on identical origins, horizons and actuals ([regional.py](src/regional.py)). When you choose between two architectures, compare them on the same test.
 - **Pure functions** — `apply_transform`, `reconstruct_levels`, everything in `metrics.py` are input→output with no side effects. Easy to test, easy to trust.
 
 ## 5. Warts — learn the lesson, don't copy the code

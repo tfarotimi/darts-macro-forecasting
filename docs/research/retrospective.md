@@ -54,6 +54,11 @@ The pipeline was a collection of 2000-line scripts full of duplicate code, uncal
 One thing that cut across both the VAR models and the tree-based models: to forecast forward, you have to project the exogenous variables into the future first — the model needs values for its inputs over the forecast horizon before it can produce a forecast of the target. The same is true of SARIMAX and the other models with exogenous terms. This turned out to be a recurring headache and a real design constraint on the whole pipeline.
  
 ## Phase 4: Refactoring the Spaghetti: Object-Oriented Programming, Modularization and Separation of Concerns
+
+I took a step back from the forecasting project for a year while I worked on other projects. While we had a forecasting capability on paper, it existed in a mess of scripts and notebooks such that using the capability was always a weeks-long project that involved chasing edge cases, debugging anew etc. I decided it was time to turn what i had into a reliable product. 
+
+The first thing I decided was that the grab-bag of models had to go. To make the tool robust, we needed to focus on the two reliable models, the ARIMA as well as the Random Forest Model. I spent two months refactoring the models into Object Oriented Architecture: 
+* 
  
 ## Phase 5: Delegating to an open-source library (Darts)
  
