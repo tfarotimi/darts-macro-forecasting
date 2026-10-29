@@ -21,9 +21,24 @@ Assembly per country:
   - rescaled to the file's level at the latest common quarter, so magnitudes
     stay comparable (the model works in log-differences; scale is irrelevant)
   - safety checks, per source: no implausible YoY jumps outside 2020-21 (a
-    units / base-year break), and YoY growth correlating >= --min-corr with the
-    file over their pre-2020 overlap. A failing source falls through to the
-    next one; if none pass, the country is left unchanged and flagged
+    units / base-year break), YoY growth correlating >= --min-corr with the
+    file over their pre-2020 overlap, and not ending before the file does (so a
+    partial or lagging source can never shorten a series). A failing source
+    falls through to the next one; if none pass, the country is left unchanged
+    and flagged
+
+When the file itself is the outlier: if every source fails only the
+correlation check, but two independent sources agree with each other (YoY corr
+>= AGREE_CORR), the file is judged wrong and the freshest of the two replaces
+it outright, with no back-fill from the file's growth. (BHS: the old manual
+column swung -25% to +29% YoY in 2015-19 and changed units ~75x at 2024Q2,
+while CEPALSTAT and IMF agree at corr 1.00.) A column that stays unchanged but
+has |YoY| > 40pp outside 2020-21 is printed for review.
+
+CEPALSTAT's API has returned a truncated response (19 of 72 country-vintage
+series, Argentina..Costa Rica) since 2026-10-19. If it returns fewer than
+CEPAL_MIN_COUNTRIES countries the script warns and exits with code 2 (the
+round shows WARN); the missing countries fall back to IMF or keep their values.
 
 A timestamped backup is written to data/backups/ before any write.
 
@@ -55,6 +70,9 @@ CEPAL_GDP_MEMBER = 21046          # expenditure dimension: Gross domestic produc
 SEASONALITY_NSA = 0.3             # share of q/q variance explained by quarter dummies
 MAX_ABS_YOY = 40.0              # pp; |YoY| above this outside 2020-21 = series break
 START = "1990"
+CEPAL_MIN_COUNTRIES = 15          # fewer = truncated response (it served ~20 until 2026-10)
+CEPAL_ROW_CAP = 10000             # the API silently stops at this many rows per response
+AGREE_CORR = 0.95                 # two sources this close outvote the file
 
 
 def seasonality(log_level: pd.Series) -> float:
@@ -114,6 +132,19 @@ def fetch_cepalstat() -> dict:
     except Exception as e:
         print(f"  [CEPALSTAT] request failed: {e}")
         return {}
+    if len(data) >= CEPAL_ROW_CAP:
+        # Nothing says the reply was cut; the row count is the only sign. Ask for one
+        # country-vintage at a time instead (the members filter takes "21046,<id>").
+        print(f"  [CEPALSTAT] response hit the {CEPAL_ROW_CAP}-row cap; fetching per country ...")
+        ids = [m["id"] for d in dims if d["id"] == 20176 for m in d["members"]]
+        try:
+            data = [row for mid in ids for row in requests.get(
+                f"{CEPAL_URL}/data", params={"members": f"{CEPAL_GDP_MEMBER},{mid}",
+                                             "lang": "en", "format": "json"},
+                timeout=180).json()["body"]["data"]]
+        except Exception as e:
+            print(f"  [CEPALSTAT] per-country request failed: {e}")
+            return {}
     names = {m["id"]: m["name"] for d in dims for m in d["members"]}
     by_vintage = {}
     for r in data:
@@ -149,6 +180,19 @@ def fetch_cepalstat() -> dict:
 
 
 # ---------------------------------------------------------------- assembly
+
+def sources_agree(a_raw_log: pd.Series, b_raw_log: pd.Series):
+    """YoY correlation between two sources (None if under 12 common quarters)."""
+    both = pd.concat([_yoy(a_raw_log), _yoy(b_raw_log)], axis=1).dropna()
+    return float(both.corr().iloc[0, 1]) if len(both) >= 12 else None
+
+
+def file_breaks(level: pd.Series) -> float:
+    """Largest |YoY| (pp) outside 2020-21 in an existing file column."""
+    y = _yoy(np.log(level.dropna())).dropna()
+    y = y[(y.index.year < 2020) | (y.index.year > 2021)]
+    return float(y.abs().max()) if len(y) else 0.0
+
 
 def candidates(iso, imf_sa, imf_nsa, cepal):
     """All usable sources for `iso` as (name, SA log level, raw log level),
@@ -192,7 +236,8 @@ def check_source(file_log_raw: pd.Series, src_raw_log: pd.Series, min_corr: floa
     return None
 
 
-def assemble(file_level: pd.Series, src_log: pd.Series, src_raw_log: pd.Series):
+def assemble(file_level: pd.Series, src_log: pd.Series, src_raw_log: pd.Series,
+             backfill: bool = True):
     """Return (new level Series, info dict)."""
     info = {}
     f = file_level.dropna()
@@ -208,7 +253,7 @@ def assemble(file_level: pd.Series, src_log: pd.Series, src_raw_log: pd.Series):
     log = src_log.copy()
     # Back-fill quarters before the source starts from the file's growth.
     g = f_log.diff()
-    for t in sorted(f_log.index[f_log.index < log.index.min()], reverse=True):
+    for t in sorted(f_log.index[f_log.index < log.index.min()] if backfill else [], reverse=True):
         nxt = log.index.min()
         if pd.isna(g.get(nxt)):
             break
@@ -239,6 +284,12 @@ def refresh(config_path: Path, dry_run: bool, min_corr: float) -> None:
     imf_sa, imf_nsa = fetch_imf(countries, "SA"), fetch_imf(countries, "NSA")
     cepal = fetch_cepalstat()
     print(f"  IMF SA: {len(imf_sa)}  IMF NSA: {len(imf_nsa)}  CEPALSTAT: {len(cepal)} countries")
+    warn = False
+    if len(cepal) < CEPAL_MIN_COUNTRIES:
+        warn = True
+        print(f"  [WARN] CEPALSTAT returned only {len(cepal)} countries ({', '.join(sorted(cepal))}); "
+              "the response looks truncated. Countries it misses fall back to IMF or keep "
+              "their current values.")
 
     new_cols, rows = {}, []
     for iso in countries:
@@ -246,27 +297,42 @@ def refresh(config_path: Path, dry_run: bool, min_corr: float) -> None:
         file_level = df[col] if col in df.columns else pd.Series(index=df.index, dtype=float)
         old_end = file_level.last_valid_index()
         f_raw_log = np.log(file_level.dropna())
-        chosen, rejected = None, []
+        chosen, rejected, corr_only = None, [], []
         for name, sa_log, raw_log in candidates(iso, imf_sa, imf_nsa, cepal):
             why = check_source(f_raw_log, raw_log, min_corr)
+            if why is None and old_end is not None and raw_log.index.max() < old_end:
+                why = f"ends {raw_log.index.max():%Y-%m}, before the file ({old_end:%Y-%m})"
             if why is None:
                 chosen = (name, sa_log, raw_log)
                 break
             rejected.append(f"{name}: {why}")
+            if why.startswith("YoY corr"):
+                corr_only.append((name, sa_log, raw_log))
+        # The file is the outlier when two sources agree with each other but not with it.
+        outvoted = None
+        if chosen is None and len(corr_only) >= 2:
+            a, b = corr_only[0], corr_only[1]       # freshest first
+            agree = sources_agree(a[2], b[2])
+            if agree is not None and agree >= AGREE_CORR:
+                chosen, outvoted = a, f"file outvoted: {a[0]} and {b[0]} agree (YoY corr {agree:.2f})"
         if chosen is None:
             msg = "no source — unchanged" if not rejected else "UNCHANGED, all sources rejected — " + " | ".join(rejected)
+            if col in df.columns and file_breaks(file_level) > MAX_ABS_YOY:
+                warn = True
+                msg += f" | [review] file has |YoY| up to {file_breaks(file_level):.0f}pp outside 2020-21"
             rows.append((iso, "—", old_end, None, msg))
             continue
         src_name, src_log, src_raw_log = chosen
-        level, info = assemble(file_level, src_log, src_raw_log)
+        level, info = assemble(file_level, src_log, src_raw_log, backfill=outvoted is None)
         new_cols[col] = level
-        note = [f"skipped {r.split(':')[0]}" for r in rejected]
+        note = [outvoted] if outvoted else [f"skipped {r.split(':')[0]}" for r in rejected]
         if info.get("file_was_nsa"):
             note.append("file history was NSA -> now SA")
         if not np.isnan(info.get("corr", np.nan)):
             note.append(f"YoY corr {info['corr']:.2f} over {info['overlap_q']}q")
         if col not in df.columns:
             note.append("NEW column")
+
         rows.append((iso, src_name, old_end, level.index.max(), "; ".join(note)))
 
     print(f"\n  {'iso':<5}{'source':<36}{'file end':<11}{'new end':<11}note")
@@ -277,7 +343,7 @@ def refresh(config_path: Path, dry_run: bool, min_corr: float) -> None:
 
     if dry_run:
         print("\n  DRY RUN — no file written.")
-        return
+        return warn
 
     end = max([df.index.max()] + [s.index.max() for s in new_cols.values()])
     idx = pd.date_range(df.index.min(), end, freq="QE")
@@ -302,6 +368,7 @@ def refresh(config_path: Path, dry_run: bool, min_corr: float) -> None:
     print(f"\n  Backup written: {backup}")
     out.to_excel(data_path, sheet_name=sheet, index=False)
     print(f"  Saved: {data_path}  (rows {len(out)}, last quarter {idx.max():%Y-%m})")
+    return warn
 
 
 def _cli():
@@ -312,7 +379,8 @@ def _cli():
                    help="Reject a source whose YoY growth correlates below this with the "
                         "existing file over their pre-2020 overlap (default 0.8)")
     a = p.parse_args()
-    refresh(Path(a.config), a.dry_run, a.min_corr)
+    if refresh(Path(a.config), a.dry_run, a.min_corr):
+        sys.exit(2)     # finished, but something needs review (run_round shows WARN)
 
 
 if __name__ == "__main__":

@@ -84,16 +84,23 @@ def diebold_mariano(model_err, naive_err, h=1, power=2):
 
     Returns (dm_stat, p_value). Negative dm_stat = model has smaller loss than
     naive; p < 0.05 means the difference is statistically significant.
+
+    `h` is the forecast horizon: errors from an h-step forecast path are
+    autocorrelated up to lag h-1, so the long-run variance sums autocovariances
+    to h-1 (Bartlett weights, which keep it positive). Until 2026-10-27 every
+    caller passed the default h=1 on pooled multi-step paths, which treated
+    those errors as independent and made p-values too small.
     """
     d = np.abs(model_err) ** power - np.abs(naive_err) ** power
     n = len(d)
     if n < 3:
         return np.nan, np.nan
+    h = int(max(1, min(h, n // 2)))
 
     mean_d = d.mean()
     gamma_0 = np.var(d, ddof=0)
     gammas = [
-        np.sum((d[k:] - mean_d) * (d[:-k] - mean_d)) / n
+        (1 - k / h) * np.sum((d[k:] - mean_d) * (d[:-k] - mean_d)) / n
         for k in range(1, h)
     ]
     var_d = (gamma_0 + 2 * sum(gammas)) / n

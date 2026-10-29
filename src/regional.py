@@ -18,10 +18,12 @@ Backtest (common to both, per region):
   - H  = steps from L to parameters.forecast_end (the production horizon)
   - origins T_k = L - k*H, k = 1..MAX_ORIGINS (non-overlapping, like evaluation.py)
   - at each T_k both methods refit their production headline models (country
-    ensemble members, or the region's own) on data <= T_k, forecast to T_k + H,
+    ensemble members, or the region's own) on data <= T_k, with covariates
+    rebuilt from data <= T_k (ensemble.origin_covariates), forecast to T_k + H,
     and are scored against the OBSERVED regional median over (T_k, T_k + H].
   - pooled RMSE per method + Diebold-Mariano (direct vs bottom-up) are reported;
-    nothing is switched.
+    nothing is switched. RMSEs score the periods outside
+    evaluation.exclude_periods (2020-21); rmse_*_all score every period.
 
 The observed regional median is the skipna cross-country median — the same rule
 as CEPAL's published md_* (reproduced 99.6-100% on the working copy's country
@@ -32,7 +34,8 @@ import numpy as np
 import pandas as pd
 
 from src.data import reconstruct_levels
-from src.evaluation import MAX_ORIGINS
+from src.ensemble import origin_covariates
+from src.evaluation import MAX_ORIGINS, scored_mask
 from src.forecast import forecast_series
 from src.metrics import diebold_mariano
 from src.models import build_models, fit_predict
@@ -90,13 +93,25 @@ def headline_at(bt, members, origin, dates):
     if steps < 1:
         return None
 
+    # Covariates as they stood at the origin, projected far enough for `steps`
+    # (more than H when the member's data ends before the origin).
+    cfg = {**cfg, "parameters": {**cfg["parameters"], "horizon": steps}}
     models = build_models(members, cfg)
+    cov_ml = cov_arima = None
+    if any(m.supports_future_covariates for m in models.values()):
+        try:
+            cov_ml, cov_arima = origin_covariates(bt["name"], train, cfg)
+        except Exception as e:
+            print(f"  [regional backtest] {bt['name']}: covariates failed at {origin:%Y-%m}: {e}")
     fcs = []
     for n in members:
-        cov = None if n == "ao_benchmark" else (bt["cov_arima"] if n == "auto_arima" else bt["cov_ml"])
-        cov_w = cov.slice(train.index[0], cov.end_time()) if cov is not None else None
-        _, fc = fit_predict(models[n], train, steps, cov_w)
+        cov = None if not models[n].supports_future_covariates else (
+            cov_arima if n == "auto_arima" else cov_ml)
+        tr = train.loc[cov.start_time():] if cov is not None else train
+        _, fc = fit_predict(models[n], tr, steps, cov)
         if isinstance(fc, Exception):
+            print(f"  [regional backtest] {bt['name']} {n} failed at {origin:%Y-%m}: "
+                  f"{type(fc).__name__}: {fc}")
             continue
         s = fc.to_series()
         if not s.isna().all():
@@ -113,7 +128,24 @@ def headline_at(bt, members, origin, dates):
     return fc.reindex(dates)
 
 
-def _backtest(region, members, results, direct, r_obs, last, H, config, cache):
+def _with_global(gm, r, fc, origin, dates):
+    """The country's backtest forecast with the global model blended in, as published
+    (global_model.apply_global), when the country's headline uses the blend."""
+    w = r.get("global_blend")
+    if gm is None or not w or fc is None:
+        return fc
+    series = r["bt"]["series"]
+    train_end = series.index[series.index.searchsorted(origin, side="right") - 1]
+    steps = (dates[-1].to_period("M") - train_end.to_period("M")).n
+    try:
+        g = gm.forecast(r["bt"]["name"], train_end, steps).reindex(dates)
+    except Exception as e:
+        print(f"  [regional backtest] {r['bt']['name']}: global model failed at {origin:%Y-%m}: {e}")
+        return fc
+    return w * g + (1 - w) * fc
+
+
+def _backtest(region, members, results, direct, r_obs, last, H, config, cache, gm=None):
     falias, pfreq = _freq(config)
     need = max(2, int(np.ceil(len(members) / 2)))
     errs = {"bottom_up": [], "direct": [], "naive": []}
@@ -127,8 +159,9 @@ def _backtest(region, members, results, direct, r_obs, last, H, config, cache):
         for c in members:
             key = (c, origin, H)
             if key not in cache:
-                cache[key] = headline_at(results[c]["bt"], _headline_members(results[c]),
-                                         origin, dates)
+                cache[key] = _with_global(gm, results[c],
+                                          headline_at(results[c]["bt"], _headline_members(results[c]),
+                                                      origin, dates), origin, dates)
             if cache[key] is not None:
                 country_fcs[c] = cache[key]
         if len(country_fcs) < need:
@@ -144,23 +177,30 @@ def _backtest(region, members, results, direct, r_obs, last, H, config, cache):
         ok = actual.notna() & bu.notna() & dr.notna() & nv.notna()
         if not ok.any():
             continue
-        errs["bottom_up"].append((bu - actual)[ok].values)
-        errs["direct"].append((dr - actual)[ok].values)
-        errs["naive"].append((nv - actual)[ok].values)
+        errs["bottom_up"].append((bu - actual)[ok])
+        errs["direct"].append((dr - actual)[ok])
+        errs["naive"].append((nv - actual)[ok])
         used.append(origin)
 
     if not used:
         return None
-    pooled = {m: np.concatenate(v) for m, v in errs.items()}
-    rmse = {m: float(np.sqrt(np.mean(e ** 2))) for m, e in pooled.items()}
-    try:
-        _, p = diebold_mariano(pooled["direct"], pooled["bottom_up"])
-    except Exception:
-        p = np.nan
+    every = {m: pd.concat(v) for m, v in errs.items()}
+    keep = scored_mask(every["naive"].index, config)
+    if not keep.any():
+        return None
+    scored = {m: e[keep].to_numpy() for m, e in every.items()}
+    rmse = {m: float(np.sqrt(np.mean(e ** 2))) for m, e in scored.items()}
+    rmse_all = {m: float(np.sqrt(np.mean(e.to_numpy() ** 2))) for m, e in every.items()}
+    _, p = diebold_mariano(scored["direct"], scored["bottom_up"], h=H)
     return {
         "rmse_bottom_up": rmse["bottom_up"],
         "rmse_direct":    rmse["direct"],
         "rmse_naive":     rmse["naive"],
+        "rmse_bottom_up_all": rmse_all["bottom_up"],
+        "rmse_direct_all":    rmse_all["direct"],
+        "rmse_naive_all":     rmse_all["naive"],
+        "n_scored":       int(keep.sum()),
+        "n_points":       int(len(keep)),
         "dm_pvalue":      float(p),
         "n_origins":      len(used),
         "origins":        [o.strftime("%Y-%m") for o in used],
@@ -187,11 +227,12 @@ def _md_check(md_pub, region, r_obs):
     }
 
 
-def add_regional_benchmark(region_results, results, config):
+def add_regional_benchmark(region_results, results, config, global_model=None):
     """Augment aggregate_regions output (the published bottom-up medians, which
     are never replaced) with md_check and — unless config `regional_benchmark`
     is false — a direct regional forecast and the common backtest scoring
-    bottom-up, direct and naive."""
+    bottom-up, direct and naive. With `global_model` (global_model.apply_global),
+    the bottom-up side blends it in where the country's published forecast does."""
     if not region_results:
         return region_results
     run_benchmark = config.get("regional_benchmark", True)
@@ -247,7 +288,7 @@ def add_regional_benchmark(region_results, results, config):
             continue
 
         H = direct["bt"]["config"]["parameters"]["horizon"]
-        bt = _backtest(region, members, results, direct, r_obs, last, H, config, cache)
+        bt = _backtest(region, members, results, direct, r_obs, last, H, config, cache, global_model)
         rr["backtest"] = bt or {"error": "no usable backtest origin"}
 
         # Direct production line: trailing actual median + direct headline forecast.

@@ -6,7 +6,7 @@ forecast_series takes an already-loaded, already-transformed series and runs
 the stages that are identical for any entity: dynamic horizon, covariate build
 + selection, rolling-origin backtest, eligibility-gated ensemble. It also
 attaches the backtest inputs (`bt`) so the regional bottom-up-vs-direct
-selection can refit the same headline models at common calendar origins.
+benchmark can refit the same headline models at common calendar origins.
 """
 import pandas as pd
 
@@ -26,7 +26,6 @@ def forecast_series(name, series_raw, series, series_observed, config,
     series_observed model-space series with original gaps (CPI regional median)
     observed_yoy    observed target in YoY % units, used for regional medians
     """
-    n_test = config["parameters"]["test"]
     freq = config["target"]["frequency"]
 
     # Convergence-to-target candidate: only for CPI countries with an official
@@ -41,8 +40,6 @@ def forecast_series(name, series_raw, series, series_observed, config,
         model_names = [m for m in model_names if m != "target_ar"]
     config = {**config, "_target_value": target}
 
-    train, test = series[:-n_test], series[-n_test:]
-
     # Dynamic horizon: every country forecasts through the common end date so
     # regional medians have consistent composition throughout the forecast window.
     # Count steps in the target's own frequency (months for CPI, quarters for GDP)
@@ -54,32 +51,26 @@ def forecast_series(name, series_raw, series, series_observed, config,
         horizon = config["parameters"]["horizon"]
     config = {**config, "parameters": {**config["parameters"], "horizon": horizon}}
 
-    cov_ml_train = build_future_covariates(name, train, config)
-    ml_cols = list(cov_ml_train.components)
-
-    arima_cols = select_exog(train, cov_ml_train)
+    # Covariates for the production forecast are selected (VIF, then the AutoARIMA
+    # significance screen) on the full series. The backtest repeats the same
+    # selection at each origin on the data available then (evaluation.py), so it
+    # scores the whole procedure. Until 2026-10-27 selection used the series minus
+    # its last `parameters.test` periods, a leftover of a fixed train/test split.
+    cov_ml = build_future_covariates(name, series, config)
+    ml_cols = list(cov_ml.components)
+    arima_cols = select_exog(series, cov_ml)
     print(arima_cols)
-    if list(arima_cols) != ml_cols:
-        cov_arima_train = build_future_covariates(name, train, config, kept_cols=arima_cols)
-    else:
-        cov_arima_train = cov_ml_train
 
-    # Trim series to the more restrictive (ML) covariate start so all models share the same window
-    effective_start = cov_ml_train.start_time()
-    series = series[series.index >= effective_start]
-    train  = train[train.index >= effective_start]
-    test   = test[test.index >= effective_start]
+    # Trim series to the covariate start so all models share the same window
+    series = series[series.index >= cov_ml.start_time()]
 
     eval_inputs = {
-        "series_raw":       series_raw,
-        "series":           series,
-        "train":            train,
-        "test":             test,
-        "future_cov_arima": cov_arima_train,
-        "future_cov_ml":    cov_ml_train,
+        "name":       name,
+        "series_raw": series_raw,
+        "series":     series,
     }
 
-    leaderboard, test_residuals, errors_by_h = evaluate_models(model_names, eval_inputs, config)
+    leaderboard, test_residuals, errors_by_h, by_origin = evaluate_models(model_names, eval_inputs, config)
 
     results = ensemble(name, series_raw, series, leaderboard, config,
                        arima_cols=arima_cols, ml_cols=ml_cols,
@@ -87,11 +78,11 @@ def forecast_series(name, series_raw, series, series_observed, config,
                        observed=series_observed, errors_by_h=errors_by_h)
 
     results["observed_yoy"] = observed_yoy
+    results["backtest_errors"] = by_origin
     results["bt"] = {
+        "name":       name,
         "series":     series,
         "series_raw": series_raw,
-        "cov_arima":  cov_arima_train,
-        "cov_ml":     cov_ml_train,
         "target_lbl": config["target"]["label"],
         "lags":       config["parameters"]["lags"],
         "config":     config,   # horizon-adjusted, so refits build the same models

@@ -58,8 +58,14 @@ countries: &countries
 # composition. It only ever sits at the extreme of the distribution, never the
 # median, so a naive carry-forward keeps the count/rank correct without
 # polluting the run with hyperinflation-scale errors.
+# Bolivia (added 2026-10-29): after its 2025 spike (4% -> 25% -> 5% YoY by 2026-08)
+# no model beat no-change, and the near-tie fallback (auto_arima) echoed the
+# one-off July 2026 base-effect drop as a +2.6pp jump in July 2027, lifting the
+# South America median by ~0.5pp. No-change is what the method says when nothing
+# beats it. Revisit once a year of post-crisis data is in.
 force_naive:
   - VEN
+  - BOL
 
 # Regional aggregates — cross-country MEDIAN of each country's headline forecast
 # (forecast-then-aggregate). Memberships match CEPAL's official region codes
@@ -99,6 +105,7 @@ target:
   frequency: "M"
   transform: "none"
   weo_indicator: "PCPIPCH"     # IMF WEO CPI inflation, for the report's WEO comparison
+  weo_eop_indicator: "PCPIEPCH"  # IMF WEO December-on-December inflation, drawn on the regional charts
 
 # Central-bank inflation target — drawn as a dashed green line on each chart
 # and used in the executive summary's "vs target" column.
@@ -149,11 +156,64 @@ implied_anchor:
 exog:
   exog_data_path: "data/lac_exog.xlsx"
   date_col: "date"
+  # Price-type covariates are put in the target's own form, from the levels in
+  # global_M_raw: 12-month log change for CPI (YoY inflation), quarterly log change
+  # for GDP (q/q growth). All other covariates (rates, spreads, VIX, expectations)
+  # enter as levels. Remove this key to use the pre-transformed sheets as before.
+  price_covariates: [POILBREUSDM, PFOODINDEXM, DXY, METALS, COPPER, US_CPI, PALLFNFINDEXM]
+  # In the forecast, market prices and exchange rates stay at their latest LEVEL and
+  # the change is re-derived from it (no-change assumption for prices, as for FX), so
+  # a past rise drops out of the 12-month change after a year. The rest (rates, VIX,
+  # expectations, US CPI inflation) is projected with ARIMA(1,d,0).
+  hold_level: [POILBREUSDM, PFOODINDEXM, DXY, METALS, COPPER, PALLFNFINDEXM, er_yoy]
+
+# Scenarios (report annex): the headline forecast again with one held-level
+# covariate moved from the first forecast month on. Same fitted models, same
+# ensemble members; only the covariate path over the horizon changes. `shift` is a
+# percent move of the level; `shift_sd` a move of N standard deviations of the
+# covariate's 12-month change in that country (so pegs barely move). Oil ±20% is
+# about 0.6 SD of Brent's 12-month log change (SD ~34 since 2006). Exchange rates are national currency per
+# USD, so a positive shift is a depreciation.
+# OFF (2026-10-28): the ensemble's response is diluted by members without covariates
+# and is same-month only for SARIMAX; oil and FX effects are estimated instead by
+# passthrough.py (one ARDL per country, its own report). Uncomment to show annex F.
+# scenarios:
+#   oil_up:   {label: "Oil +20%", shift: {POILBREUSDM: 20}}
+#   oil_down: {label: "Oil -20%", shift: {POILBREUSDM: -20}}
+#   fx_dep:   {label: "Currency depreciation (1 SD)", shift_sd: {er_yoy: 1.0}}
+
+# Oil / exchange-rate pass-through study (passthrough.py, its own report; the forecast
+# doesn't read this). Countries whose average inflation over the estimation sample is
+# above max_mean_inflation are not estimated: pass-through rises with the inflation
+# level, so one fixed coefficient can't describe them (ARG, CUB, SUR, HTI).
+passthrough:
+  max_mean_inflation: 10.0
+  # Labels only (the report's country table): regime of each currency the depreciation
+  # shock leaves out because it moves too little to measure. Which currencies are left
+  # out is decided by the data (shock > 3 SD of the currency's own 12-month changes, or
+  # SD < 2pp), not by this list. Countries not listed show "no exchange-rate data".
+  fx_regime:
+    ECU: dollarised
+    SLV: dollarised
+    PAN: dollarised
+    ATG: fixed peg
+    DMA: fixed peg
+    GRD: fixed peg
+    KNA: fixed peg
+    LCA: fixed peg
+    VCT: fixed peg
+    BHS: fixed peg
+    BRB: fixed peg
+    BLZ: fixed peg
+    TTO: fixed peg
+    GUY: fixed peg
+    HND: crawling peg
+    NIC: crawling peg
+    GTM: tightly managed
 
 # ************* FORECAST CONFIG *******************
 parameters:
   lags: 12
-  test: 12
   horizon: 21
   forecast_end: "2027-12-01"
   seed: 0
@@ -167,6 +227,39 @@ models:
   - theta
   - target_ar        # convergence to target / implied anchor (countries in country_target or implied_anchor)
   - ao_benchmark
+
+# Backtest scoring. Periods listed in exclude_periods are still forecast and shown
+# ("incl." columns) but don't decide which models beat no-change, who joins the
+# ensemble, or the reliability ratings. Principle (shared with GDP): leave out the
+# periods the COVID lockdown shock and its mechanical rebound dominate. LAC CPI
+# inflation wasn't dislocated that way: its 2020-21 months were among the easiest
+# to forecast, and the 2021-22 surge is a genuine inflation episode the models
+# must be judged on. So nothing is excluded for CPI.
+evaluation:
+  exclude_periods: []
+
+# Ensemble entry rule: any model with a lower backtest RMSE than no-change joins,
+# equal weights. Optional keys `ensemble: {min_skill, max_gap_to_best}` tighten it;
+# tested 2026-10-27 with members picked from earlier windows only, a 10% minimum
+# skill made CPI forecasts ~11% less accurate and GDP's typical country worse, so
+# they are left off (docs/CONFIG.md#ensemble).
+# near_tie: when NO model beats no-change, publish the closest model if its backtest
+# error is within this share of no-change's (rated low reliability) instead of a flat line.
+ensemble:
+  near_tie: 0.02
+
+# Global model (src/global_model.py): one LightGBM trained across all countries, each
+# scaled by its own mean/SD. Where a country's headline is an ensemble, the published
+# forecast is weight x global + (1 - weight) x ensemble, and its backtest is rescored for
+# that blend (ratings describe what is published). Near-tie / no-change countries and
+# `exclude` keep their forecast. weight is fixed (0.5), not tuned: in the 2026-10-29
+# experiment the blend took the median country from 0% to +21% skill vs no-change in the
+# real-time check, and the Caribbean regional forecast from -9% to +18%.
+global_model:
+  enabled: true
+  weight: 0.5
+  exclude: [VEN, ARG, CUB, HTI, SUR]     # left out of training (high/hyperinflation)
+  covariates: [POILBREUSDM, PFOODINDEXM, DXY, FEDFUNDS, VIX, er_yoy]
 
 # Report presentation. Countries left out of cross-country charts only (they stay
 # in every regional median, in their country detail and in all tables): extreme or

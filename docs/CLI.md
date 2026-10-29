@@ -12,7 +12,7 @@ one is still runnable on its own.
 | [`pipeline.py`](#pipelinepy) | Forecast only, on the data already in `data/` | `<diag_dir>/<run_id>/` |
 | [`scripts/rebuild_report.py`](#scriptsrebuild_reportpy) | Rebuild a run's report and tables from `results.pkl` (no re-forecast) | that run folder |
 | [`scripts/refresh_hub.py`](#scriptsrefresh_hubpy) | Staleness-aware refresh of the DDE-Data-Hub CPI + expectations caches (no email) | DDE-Data-Hub `data/cache/…`, `data/curated/expectations_12m.*` |
-| [`scripts/refresh_cpi_from_sources.py`](#scriptsrefresh_cpi_from_sourcespy) | CPI country columns: CEPALSTAT history + DDE-Data-Hub recent months | `data/lac_cpi.xlsx` (+ backup) |
+| [`scripts/refresh_cpi_from_sources.py`](#scriptsrefresh_cpi_from_sourcespy) | CPI country columns: DDE-Data-Hub CPI table (recent, official first) + CEPALSTAT history | `data/lac_cpi.xlsx` (+ backup) |
 | [`scripts/refresh_gdp_from_sources.py`](#scriptsrefresh_gdp_from_sourcespy) | GDP from IMF QNEA + CEPALSTAT, all seasonally adjusted | `data/lac_gdp.xlsx` (+ backup) |
 | [`scripts/refresh_expectations_from_hub.py`](#scriptsrefresh_expectations_from_hubpy) | 12-month inflation expectations (`cpi_exp`) | `data/lac_exog.xlsx` (+ backup) |
 | [`scripts/fetch_er_yoy.py`](#scriptsfetch_er_yoypy) | Exchange-rate YoY from Yahoo Finance | `data/lac_exog.xlsx` (merge-safe, + backup) |
@@ -42,10 +42,11 @@ python run_round.py --config configs/gdp.yaml
 | `--dry-run` | off | Run every data step in preview mode (nothing written), then stop before forecasting |
 | `--skip-data` | off | Skip the refresh/fetch steps and forecast on the data already in `data/` |
 | `--adopt-new-covariates` | off | Let the fetchers **add** new covariate columns and sheets. By default they only refresh columns already in the workbook, so the candidate covariate set never changes silently between rounds |
-| `--no-hub-refresh` | off | CPI: skip the DDE-Data-Hub refresh step; use the hub caches as they are |
-| `--force-hub` | off | CPI: refresh the hub caches even if the staleness rules say they're current (spends Alphacast downloads) |
-| `--max-hub-age-days N` | `35` | CPI: stop if the DDE-Data-Hub cache is still older than N days after the hub step |
-| `--allow-stale-hub` | off | CPI: continue despite a stale hub cache |
+| `--no-hub-refresh` | off | CPI: skip the DDE-Data-Hub steps (cache refresh and table rebuild); use the hub as it is |
+| `--force-hub` | off | CPI: refresh the hub caches and rebuild its table even if they're current (spends Alphacast downloads) |
+| `--hub-etl-max-age-hours N` | `12` | CPI: rebuild the hub table (the hub's ETL) only if it is older than N hours |
+| `--max-hub-age-days N` | `35` | CPI: stop if the DDE-Data-Hub CPI table is still older than N days after the hub steps |
+| `--allow-stale-hub` | off | CPI: continue despite a stale hub table |
 
 **Steps.** Essential steps stop the round on failure; the others warn, and the round continues on
 the previous values.
@@ -54,7 +55,8 @@ the previous values.
 |---|---|---|---|---|
 | 1 | Preflight: input workbooks not open in Excel; uncommitted `data/` changes (warning only) | ✓ | ✓ | yes |
 | 2 | `refresh_hub.py`: DDE-Data-Hub CPI + expectations caches, only if stale, never emails | ✓ | | no |
-| 2′ | Hub cache age check (stop if > `--max-hub-age-days`) | ✓ | | yes |
+| 2″ | Hub ETL (`python -m src.etl.run_etl --no-email --no-load`, run in the hub checkout): rebuilds the hub's published table, the forecast's CPI source. Only if the table is older than `--hub-etl-max-age-hours` | ✓ | | no |
+| 2′ | Hub CPI table age check (stop if > `--max-hub-age-days`) | ✓ | | yes |
 | 2a | `refresh_cpi_from_sources.py` | ✓ | | yes |
 | 2b | `refresh_gdp_from_sources.py` | | ✓ | yes |
 | 2c | `refresh_expectations_from_hub.py` | ✓ | | no |
@@ -63,11 +65,13 @@ the previous values.
 | 4 | `weo_scatter_report.py` on this run's `forecasts.xlsx` | ✓ | | no |
 | 5 | Snapshot `inputs/` (config + target + exog workbooks), `manifest.json` (git commit, input MD5s, step statuses), `round.log` | ✓ | ✓ | — |
 
-**Exit code:** `0` all OK, `1` stopped (an essential step failed), `2` finished with warnings. Two
+**Exit code:** `0` all OK, `1` stopped (an essential step failed), `2` finished with warnings. A
+step script that exits with `2` (finished, but flagged something to review, such as a truncated
+CEPALSTAT response) is shown as WARN and the round continues. Two
 common warnings are a failed non-essential fetch and countries missing from the run. Uncommitted
 `data/` changes are also a warning, which is expected right after a refresh and before you commit.
 
-**DDE-Data-Hub is refreshed for you** (step 2), so there's nothing to run in the hub repo first.
+**DDE-Data-Hub is refreshed for you** (steps 2 and 2″), so there's nothing to run in the hub repo first. The ETL step writes the hub's curated files (`data/curated/`) and its run stamp, but sends no email and doesn't write the SharePoint workbook; the hub's next normal run loads it.
 See [`scripts/refresh_hub.py`](#scriptsrefresh_hubpy).
 
 ---
@@ -86,12 +90,17 @@ python pipeline.py --config configs/cpi.yaml
 1. Loads the config.
 2. Fetches IMF WEO forecasts. This is non-fatal: on failure it prints `[WEO] fetch failed`.
 3. Calls `run_country` for each country. A country that raises is logged and recorded as `None`.
+   For CPI with `global_model.enabled`, then fits one model across all countries and blends it 50/50
+   into each country's ensemble forecast and backtest (`apply_global`, see
+   [CONFIG.md](CONFIG.md#global_model)).
 4. Builds the regional forecasts as the bottom-up median of the country forecasts
    (`aggregate_regions`).
 5. Unless `regional_benchmark: false`, forecasts each regional median series directly and
    backtests bottom-up, direct and naive. This is reference only
    (`add_regional_benchmark`, see [CONFIG.md](CONFIG.md#regional_benchmark)).
-6. Writes the report and Excel dump.
+6. For CPI with `scenarios` configured, rebuilds the regional medians from each scenario's
+   country paths (`add_scenarios`, see [CONFIG.md](CONFIG.md#scenarios)).
+7. Writes the report and Excel dump.
 
 **Reads:** `paths.data` and `exog.exog_data_path`, plus the IMF DataMapper API for WEO. For CPI it
 also reads the `md_*` columns, but **only to report** how far our observed median is from CEPAL's
@@ -105,6 +114,48 @@ the same minute gets a `_2` suffix instead of overwriting.
 - Console output is verbose. `run_round.py` saves it to `round.log`. When running
   `pipeline.py` directly, redirect it somewhere git-ignored, for example
   `> outputs/diagnostics/cpi_run.log 2>&1`.
+
+---
+
+## `passthrough.py`
+
+Estimates how much a lasting oil-price rise or currency depreciation moves CPI inflation, one
+regression (an ARDL) per country, and writes its own report. It is separate from the forecast and
+doesn't change it.
+
+```bash
+python passthrough.py --config configs/cpi.yaml
+python passthrough.py --config configs/cpi.yaml --countries BRA CHL MEX
+python passthrough.py --config configs/cpi.yaml --oil-shock 30 --fx-shock 15
+python passthrough.py --config configs/cpi.yaml --forecast-run outputs/diagnostics/cpi/2026-10-27_1557
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | required | CPI config (GDP is refused) |
+| `--countries` | all in the config | Subset to estimate |
+| `--oil-shock` | `20` | Percent move in Brent, held from month 1 |
+| `--fx-shock` | `10` | Percent depreciation against the USD, held from month 1 |
+| `--forecast-run` | newest `<diag_dir>/<YYYY-MM-DD_HHMM>` with a `results.pkl` | Forecast run whose published forecasts the regional figures shift |
+
+**Reads:** `paths.data` (CPI YoY), `global_M_raw` (Brent, DXY, VIX, food) and `{ISO}_M_raw`
+(`er`) in the exog workbook, and the forecast run's `results.pkl`. Countries in `force_naive` or
+with average inflation above `passthrough.max_mean_inflation` (ARG, CUB, HTI, SUR) are not
+estimated ([CONFIG.md](CONFIG.md#passthrough)); `truncate_from` applies. Currencies whose 12-month
+change has an SD below 2pp are treated as pegged and get no exchange-rate shock.
+
+**Regional figures** are the published forecast moved by each country's own effect path, then the
+same bottom-up median as the forecast, minus the published median. A country's own estimate is
+used even when it isn't reliable (zero where it points the wrong way); currencies that don't move
+enough to measure get zero; the not-estimated high-inflation countries take the typical path,
+which never changes a regional median. The 80% range of each regional figure (in `results.pkl`,
+and drawn as whiskers on the report's regional chart) repeats this with 200 coefficient draws per country.
+
+**Writes** `<paths.diag_dir>/passthrough_<YYYY-MM-DD_HHMM>/`: `cpi_passthrough_<date>.html`
+(a short summary, a regional chart, oil and currency charts, and a collapsed annex: numbers by
+country, which estimates are reliable and why, comparison with published studies, method), `passthrough.xlsx` (sheets `passthrough`, `paths`, `regional`) and `results.pkl`.
+Takes a few minutes for all countries. The model and the three checks behind the rating are in
+[ARCHITECTURE.md](../ARCHITECTURE.md) and the module docstring of `src/passthrough.py`.
 
 ---
 
@@ -163,8 +214,10 @@ Refreshes the 33 country columns of `data/lac_cpi.xlsx` (CPI inflation, YoY %) f
 
 | Source | Role | Notes |
 |---|---|---|
-| **CEPALSTAT** indicator 365 (`api-cepalstat.cepal.org`) | **History** | CEPAL's published monthly CPI *index*, from 1981; YoY is computed after repairing known rebasing breaks |
-| **DDE-Data-Hub** cache (Alphacast LAC-5, dataset 46004) | **Trailing 24 months** | Published YoY; newest prints and recent revisions |
+| **DDE-Data-Hub** CPI table (`PRE_IPC_M` in `data/curated/master_long.parquet`) | **Trailing 24 months**, and every month newer than CEPALSTAT | The hub's own source ranking: the central bank's or statistics office's value where the hub downloads one (BRA, CHL, CRI, MEX, PER, SLV), Alphacast 46004 for the rest. Newest official prints reach the forecast as soon as the hub has them |
+| **CEPALSTAT** indicator 365 (`api-cepalstat.cepal.org`) | **History**, and months the hub lacks | CEPAL's published monthly CPI *index*, from 1981; YoY is computed after repairing known rebasing breaks |
+
+The run prints the hub's newest months by country, marking official sources with `*`.
 
 ```bash
 python scripts/refresh_cpi_from_sources.py --dry-run
@@ -174,7 +227,7 @@ python scripts/refresh_cpi_from_sources.py --dry-run
 |---|---|---|
 | `--config PATH` | `configs/cpi.yaml` | Data path, sheet, date column, country list |
 | `--dry-run` | off | Print what would change without writing anything |
-| `--max-age-days N` | `35` | Warn if the hub cache is older than N days (`run_round.py` turns this into a stop) |
+| `--max-age-days N` | `35` | Warn if the hub table is older than N days (`run_round.py` turns this into a stop) |
 | `--hub-root PATH` | `$DDE_HUB_ROOT`, then `C:/DS_ML/CEPAL/DDE-Data-Hub` | DDE-Data-Hub checkout |
 | `--hub-wins-months N` | `24` | Trailing window in which the hub takes precedence over CEPALSTAT |
 
@@ -210,12 +263,18 @@ the old file didn't have.
 source has, and is never truncated. `md_*`, `R01…R07` and `PMC_*` are preserved verbatim; they
 are frozen, since their only source was the deleted working copy.
 
-**Reads:** CEPALSTAT, plus `<hub>/data/cache/46004_LAC_5/46004_LAC_5.parquet` and
-`…/state/state_obj.json` (for the cache age). **Writes:** `data/backups/lac_cpi_<timestamp>.xlsx`,
-then `data/lac_cpi.xlsx`.
+**Reads:** CEPALSTAT, plus `<hub>/data/curated/master_long.parquet` (its file time is the table's
+age). **Writes:** `data/backups/lac_cpi_<timestamp>.xlsx`, then `data/lac_cpi.xlsx`.
 
-The hub cache itself is refreshed by [`scripts/refresh_hub.py`](#scriptsrefresh_hubpy), which
-`run_round.py` runs first. That does it without `report.py` and without email.
+The hub table is rebuilt by the hub's ETL (`python -m src.etl.run_etl --no-email --no-load`, in
+the DDE-Data-Hub checkout), which `run_round.py` runs before this script when the table is more
+than 12 hours old. [`scripts/refresh_hub.py`](#scriptsrefresh_hubpy) only refreshes the raw caches.
+
+**Switching to the hub table (2026-10-29)** added September 2026 for BRA, CHL, CRI, MEX, PER and SLV,
+and July–September for CRI, which the raw Alphacast cache did not have. It also changed recent values
+where the hub's official source or its cleaned series differs: CHL by rounding (≤ 0.07pp), PER
+2024-08 to 2024-12 by about +0.4pp (BCRP), LCA and VCT in 2025 (the hub drops a frozen duplicate
+Alphacast series).
 
 ---
 
@@ -248,9 +307,26 @@ is IMF SA, then IMF NSA, then CEPALSTAT.
    series, as found in IMF JAM, IMF SLV and CEPALSTAT TTO and GUY.
 2. YoY correlation of at least `--min-corr` with the existing file. YoY is used rather than
    quarter-on-quarter growth because it doesn't depend on the seasonal-adjustment method.
+3. The source doesn't end before the file does. A partial or lagging response can never shorten a
+   series; the note reads `ends …, before the file`.
 
 A failing source falls through to the next one. If none pass, the country is left unchanged and
-flagged.
+flagged, and a kept column with |YoY| above 40pp outside 2020–21 is printed as `[review]`.
+
+**When the file is the outlier.** If every source fails *only* check 2, but two sources agree with
+each other (YoY correlation ≥ 0.95, `AGREE_CORR`), the file is judged wrong. The fresher source then
+replaces the whole column, with no back-fill from the file. The note reads `file outvoted`. This is
+how BHS is sourced: the old manual column swung between −25% and +29% YoY in 2015–19 and changed
+units about 75× at 2024Q2, while CEPALSTAT and the IMF agree at a correlation of 1.00.
+
+**Truncated CEPALSTAT.** Since 2026-10-19 the API returns only 19 of its 72 country-vintage series,
+alphabetically from Argentina to Costa Rica, and requests for later countries come back empty. When
+fewer than 15 countries come back (`CEPAL_MIN_COUNTRIES`), the script prints `[WARN] CEPALSTAT
+returned only N countries` and exits with code 2. The missing countries fall back to the IMF or keep
+their values. The fault is on CEPAL's side (checked 2026-10-27): its own metadata marks the other 53
+series as having no data, a per-country request for them returns nothing, and paging parameters
+are ignored. The API also stops silently at 10,000 rows per response; if the GDP request ever hits
+that cap, the script refetches one country-vintage at a time (`CEPAL_ROW_CAP`).
 
 **Assembly:**
 - The series is the source's SA log level.
@@ -259,15 +335,17 @@ flagged.
 - The result is rescaled to the file's level at the latest common quarter. Scale is irrelevant to
   the model, which works in log-differences.
 
-**Coverage as of 2026-10:**
+**Coverage as of 2026-10-26** (with CEPALSTAT truncated):
 
 | Status | Countries |
 |---|---|
-| Automated, 20 | ARG, BRA, CHL, COL, CRI, MEX, HND (IMF SA); PRY, PER, URY, GTM, NIC, TTO, VCT (IMF NSA + STL); DOM (mislabelled SA, + STL); BOL, ECU, SLV, LCA (CEPALSTAT + STL); BLZ (new column) |
-| Every source rejected, file kept | PAN, BHS, JAM, GUY |
-| No source at all | HTI, ATG, BRB, DMA, GRD |
+| Refreshed, 18 | BRA, CHL, COL, CRI, MEX, HND (IMF SA); PRY, PER, URY, GTM, NIC, TTO, VCT (IMF NSA + STL); DOM (mislabelled SA, + STL); ARG, BOL, BLZ (CEPALSTAT + STL); BHS (CEPALSTAT + STL, file outvoted) |
+| Kept, sources end earlier (CEPALSTAT used to supply them) | ECU, LCA |
+| Kept, every source rejected | SLV (IMF NSA has a 407pp break), JAM (IMF NSA disagrees with the file; IMF SA has a break) |
+| No source at all | PAN, HTI, ATG, BRB, DMA, GRD, GUY |
 
-GTM and NIC change from unadjusted to adjusted history.
+VCT is refreshed but its data still ends in 2022Q4, so the pipeline skips it as stale
+(`max_stale_periods`, see [CONFIG.md](CONFIG.md#parameters)).
 
 ---
 
@@ -309,8 +387,12 @@ python scripts/fetch_er_yoy.py --dry-run --existing-only
   backup first.
 - `er_yoy` is **extended to the latest month**. The old write realigned new data onto the sheet's
   existing dates, so `er_yoy` never gained months.
-- CHL is skipped if it already has a curated `er_yoy`, and pegged currencies (std < 1e-4) are
-  skipped.
+- The exchange-rate level is also written to `{ISO}_M_raw` as `er`; GDP uses it as a quarterly
+  change (`er_qoq`). Pegged currencies (std < 1e-4) are skipped.
+- CHL is computed like every other country since 2026-10-27. Until then a hand-curated `er_yoy` was
+  kept; it came from no script, ended 2026-05 and differed from the Yahoo series by 2.8pp on
+  average (correlation 0.95).
+- `--existing-only` applies to the `*_raw` sheets too: only columns already there are refreshed.
 - Yahoo's monthly bar for the current month is partial.
 
 ---
@@ -346,6 +428,11 @@ with `run_round.py --adopt-new-covariates`, and compare against the previous rou
 
 **Known issue (2026-10):** the GSCPI download fails (`Excel file format cannot be determined`); the
 NY Fed file at that URL changed. The other series still fetch.
+
+A failed download of a covariate the workbook holds makes the script exit with code 2 (WARN in
+`run_round.py`): that covariate keeps its old values and is projected from its last month. Under
+`--existing-only`, failures of candidates never adopted (GSCPI) don't warn. The same applies to
+`fetch_country_exog.py`.
 
 ---
 

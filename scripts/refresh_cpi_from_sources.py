@@ -2,12 +2,15 @@
 Refresh the 33 country columns of data/lac_cpi.xlsx (CPI inflation, YoY %) from
 two sources:
 
+  - DDE-Data-Hub's published CPI (PRE_IPC_M in data/curated/master_long.parquet)
+    -> the trailing --hub-wins-months window (default 24) and every month newer
+    than CEPALSTAT. The hub already ranks its own sources: the central bank's or
+    statistics office's value where it downloads one (BRA, CHL, CRI, MEX, PER,
+    SLV, ...), Alphacast 46004 for the rest. So the newest official print reaches
+    the forecast as soon as the hub has it.
   - CEPALSTAT indicator 365 (CEPAL's published monthly CPI index, from 1981)
-    -> HISTORY. YoY is computed from the index after repairing known
-    rebasing breaks (see KNOWN_REBASES).
-  - DDE-Data-Hub's cached Alphacast LAC-5 pull (dataset 46004, published YoY)
-    -> the trailing --hub-wins-months window (default 24), where the newest
-    prints and recent revisions live.
+    -> HISTORY, and months the hub lacks. YoY is computed from the index after
+    repairing known rebasing breaks (see KNOWN_REBASES).
 
 Precedence per country-month:
     trailing window : hub  > CEPALSTAT > existing file value
@@ -15,6 +18,9 @@ Precedence per country-month:
 The existing file value only survives where NEITHER source has the month; the
 script reports how many such cells remain. (Replaces the old rule that kept
 the CEPAL working copy's history; the working copy is no longer used.)
+
+The hub table is rebuilt by the hub's ETL (python -m src.etl.run_etl), not by
+this pipeline; a stale table is reported, and run_round.py stops on it.
 
 Rebasing breaks: CEPALSTAT splices base changes into the index level, so a
 rebase looks like a one-month jump (e.g. MEX 2010-01: -27.5%) and corrupts the
@@ -33,13 +39,12 @@ Usage:
     python scripts/refresh_cpi_from_sources.py --dry-run
     python scripts/refresh_cpi_from_sources.py
 
-If the hub cache is stale (> --max-age-days), refresh it first from the
-DDE-Data-Hub repo:  python report.py run --no-email --no-open
+If the hub table is stale (> --max-age-days), rebuild it first from the
+DDE-Data-Hub repo:  python -m src.etl.run_etl --no-email --no-load
 """
 
 import argparse
 import datetime
-import json
 import os
 import shutil
 import sys
@@ -57,8 +62,9 @@ CONFIG_PATH = Path("configs/cpi.yaml")
 # Location of the DDE-Data-Hub repo checkout. Override on other machines with
 # the DDE_HUB_ROOT env var or the --hub-root CLI flag.
 HUB_ROOT = Path(os.environ.get("DDE_HUB_ROOT", "C:/DS_ML/CEPAL/DDE-Data-Hub"))
-HUB_CACHE = HUB_ROOT / "data/cache/46004_LAC_5/46004_LAC_5.parquet"
-HUB_STATE = HUB_ROOT / "data/cache/46004_LAC_5/state/state_obj.json"
+HUB_MASTER = HUB_ROOT / "data/curated/master_long.parquet"
+HUB_SERIES = "PRE_IPC_M"      # monthly CPI YoY %, official source first (hub workflows/data.py)
+HUB_REBUILD = "python -m src.etl.run_etl --no-email --no-load"
 
 CEPAL_URL = "https://api-cepalstat.cepal.org/cepalstat/api/v1/indicator/365"
 
@@ -107,38 +113,42 @@ MONTHS = {n: i for i, n in enumerate(
 
 # ------------------------------------------------------------------ hub
 
-def load_hub_cpi() -> pd.DataFrame:
-    """Return hub CPI YoY as a wide frame: month-start DatetimeIndex x ISO-3."""
-    df = pd.read_parquet(HUB_CACHE)
-    df = df[["Date", "Country", "CPI_yoy"]].dropna(subset=["CPI_yoy"])
-    df["Date"] = (
-        pd.to_datetime(df["Date"], utc=True)
-        .dt.tz_localize(None)
-        .dt.to_period("M")
-        .dt.to_timestamp(how="start")
-    )
-    df["iso"] = df["Country"].map(NAME_TO_ISO)
-    unmapped = sorted(df.loc[df["iso"].isna(), "Country"].unique())
-    if unmapped:
-        print(f"  [skip] hub countries with no ISO mapping: {unmapped}")
-    df = df.dropna(subset=["iso"])
-    wide = df.pivot_table(index="Date", columns="iso", values="CPI_yoy")
-    return wide.sort_index()
+def load_hub_cpi():
+    """Hub CPI YoY as two wide frames (month-start DatetimeIndex x ISO-3): the
+    values, and each value's source_class ("Oficial" = central bank or statistics
+    office, "Alphacast", ...)."""
+    df = pd.read_parquet(HUB_MASTER, columns=["Code", "indicator_code", "Date", "Value", "source_class"])
+    df = df[df["indicator_code"] == HUB_SERIES].dropna(subset=["Value"])
+    df["Date"] = pd.to_datetime(df["Date"]).dt.to_period("M").dt.to_timestamp(how="start")
+    df = df.drop_duplicates(["Code", "Date"], keep="first")
+    values = df.pivot(index="Date", columns="Code", values="Value").sort_index()
+    sources = df.pivot(index="Date", columns="Code", values="source_class").reindex(values.index)
+    return values, sources
 
 
-def check_cache_age(max_age_days: int) -> None:
-    if not HUB_STATE.exists():
-        print(f"  [warn] no hub state file at {HUB_STATE} — cache age unknown")
-        return
-    with HUB_STATE.open(encoding="utf-8") as f:
-        state = json.load(f)
-    fetched_at = pd.to_datetime(state.get("fetched_at"))
-    age = (datetime.datetime.now() - fetched_at).days
-    print(f"  Hub cache fetched {fetched_at:%Y-%m-%d} ({age} day(s) ago), "
-          f"data through {state.get('latest update', 'unknown')[:10]}")
+def hub_age_days() -> float:
+    """Days since the hub's master table was last written (its ETL run)."""
+    return (datetime.datetime.now()
+            - datetime.datetime.fromtimestamp(HUB_MASTER.stat().st_mtime)).total_seconds() / 86400
+
+
+def check_hub_age(max_age_days: int) -> None:
+    age = hub_age_days()
+    written = datetime.datetime.fromtimestamp(HUB_MASTER.stat().st_mtime)
+    print(f"  Hub table written {written:%Y-%m-%d %H:%M} ({age:.0f} day(s) ago)")
     if age > max_age_days:
-        print(f"  [warn] cache older than {max_age_days} days — refresh it from "
-              f"{HUB_ROOT} with:  python report.py run --no-email --no-open")
+        print(f"  [warn] hub table older than {max_age_days} days — rebuild it in {HUB_ROOT} with:  "
+              f"{HUB_REBUILD}")
+
+
+def describe_hub_latest(hub: pd.DataFrame, src: pd.DataFrame, countries) -> None:
+    """One line per newest month: which countries the hub has it for, and from which source."""
+    last = {c: hub[c].last_valid_index() for c in countries if c in hub.columns}
+    for month in sorted({m for m in last.values() if m is not None}, reverse=True)[:3]:
+        cs = sorted(c for c, m in last.items() if m == month)
+        tags = [f"{c}{'*' if src.at[month, c] == 'Oficial' else ''}" for c in cs]
+        print(f"    {month:%Y-%m}: {', '.join(tags)}")
+    print("    (* = central bank or statistics office)")
 
 
 # ------------------------------------------------------------- CEPALSTAT
@@ -209,19 +219,21 @@ def cepalstat_yoy(rebases=KNOWN_REBASES):
 
 def refresh(config_path: Path, dry_run: bool, max_age_days: int,
             hub_wins_months: int = 24) -> None:
-    if not HUB_CACHE.exists():
-        sys.exit(f"Hub cache not found: {HUB_CACHE}\n"
+    if not HUB_MASTER.exists() or HUB_MASTER.stat().st_size == 0:
+        sys.exit(f"Hub table not found or empty: {HUB_MASTER}\n"
                  "Set DDE_HUB_ROOT (or --hub-root) to your DDE-Data-Hub checkout "
-                 "and run its report once to populate the cache.")
+                 f"and run its ETL once:  {HUB_REBUILD}")
     config = load_config(config_path)
     data_path = Path(config["paths"]["data"])
     sheet = config["paths"]["sheet"]
     date_col = config["paths"]["date_col"]
     countries = config["countries"]
 
-    print(f"Refreshing {data_path} from DDE-Data-Hub + CEPALSTAT")
-    check_cache_age(max_age_days)
-    hub = load_hub_cpi()
+    print(f"Refreshing {data_path} from DDE-Data-Hub ({HUB_SERIES}) + CEPALSTAT")
+    check_hub_age(max_age_days)
+    hub, hub_src = load_hub_cpi()
+    print(f"  Hub: {hub.shape[1]} countries; newest months:")
+    describe_hub_latest(hub, hub_src, countries)
     print("  Fetching CEPALSTAT indicator 365 (CPI index) ...")
     try:
         cep, suspects = cepalstat_yoy()
@@ -297,13 +309,13 @@ def refresh(config_path: Path, dry_run: bool, max_age_days: int,
 
 def _cli():
     parser = argparse.ArgumentParser(
-        description="Refresh lac_cpi.xlsx country columns from CEPALSTAT (history) "
-                    "and the DDE-Data-Hub cache (recent months)")
+        description="Refresh lac_cpi.xlsx country columns from the DDE-Data-Hub CPI table "
+                    "(recent months, official sources first) and CEPALSTAT (history)")
     parser.add_argument("--config", default=str(CONFIG_PATH), help="Path to cpi.yaml")
     parser.add_argument("--dry-run", action="store_true",
                         help="Report what would change without writing")
     parser.add_argument("--max-age-days", type=int, default=35,
-                        help="Warn if the hub cache is older than this (default 35)")
+                        help="Warn if the hub table is older than this (default 35)")
     parser.add_argument("--hub-root", default=None,
                         help="Path to the DDE-Data-Hub checkout (default: "
                              "DDE_HUB_ROOT env var, then C:/DS_ML/CEPAL/DDE-Data-Hub)")
@@ -312,10 +324,9 @@ def _cli():
                              "over CEPALSTAT (default 24)")
     args = parser.parse_args()
     if args.hub_root:
-        global HUB_ROOT, HUB_CACHE, HUB_STATE
+        global HUB_ROOT, HUB_MASTER
         HUB_ROOT = Path(args.hub_root)
-        HUB_CACHE = HUB_ROOT / "data/cache/46004_LAC_5/46004_LAC_5.parquet"
-        HUB_STATE = HUB_ROOT / "data/cache/46004_LAC_5/state/state_obj.json"
+        HUB_MASTER = HUB_ROOT / "data/curated/master_long.parquet"
     refresh(Path(args.config), dry_run=args.dry_run, max_age_days=args.max_age_days,
             hub_wins_months=args.hub_wins_months)
 

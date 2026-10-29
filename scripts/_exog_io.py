@@ -1,8 +1,8 @@
 """
 Merge-safe writer for the multi-sheet exog workbook (data/lac_exog.xlsx).
 
-The workbook mixes script-generated columns with hand-curated ones (the {ISO}_Q
-gap sheets, ARG_D, er_yoy, cpi_exp) that no script can regenerate. Writing it
+The workbook can hold columns that the calling script does not regenerate (cpi_exp
+comes from the hub, er_yoy from fetch_er_yoy.py, and so on). Writing it
 with a bare pd.ExcelWriter(path) replaces the whole file with only the sheets
 being written, silently destroying everything else. merge_into_workbook()
 instead:
@@ -31,6 +31,16 @@ def _to_dated(df: pd.DataFrame, date_col: str) -> pd.DataFrame:
     return df.sort_index()
 
 
+def failures_to_flag(path, failed_labels, existing_only):
+    """The failed fetches worth a warning: under existing_only, only covariates
+    the workbook actually holds (a failed candidate that was never adopted, like
+    GSCPI, changes nothing the pipeline reads)."""
+    if not existing_only or not Path(path).exists():
+        return sorted(failed_labels)
+    held = {c for df in pd.read_excel(path, sheet_name=None, nrows=0).values() for c in df.columns}
+    return sorted(l for l in failed_labels if l in held)
+
+
 def merge_into_workbook(path, new_sheets: dict, date_col: str = "date",
                         dry_run: bool = False, existing_only: bool = False) -> None:
     """Merge {sheet_name: DataFrame (date-indexed or with a date column)} into
@@ -38,7 +48,8 @@ def merge_into_workbook(path, new_sheets: dict, date_col: str = "date",
 
     existing_only=True refreshes values of columns that are already in the
     workbook and never adds a sheet or column — so a routine refresh cannot
-    silently change the pipeline's candidate covariate set."""
+    silently change the pipeline's candidate covariate set. This includes the
+    `*_raw` level sheets (global_M_raw, {ISO}_M_raw) the pipeline reads."""
     path = Path(path)
     existing = pd.read_excel(path, sheet_name=None) if path.exists() else {}
     out = dict(existing)

@@ -9,7 +9,8 @@ forecast, compare against the IMF, and snapshot the inputs next to the outputs.
 Steps
   1. preflight  workbooks not open in Excel; uncommitted data/ changes (warning only)
   2. data       CPI: refresh_hub (DDE-Data-Hub caches, only if stale, never emails),
-                     hub cache age check [essential],
+                     hub ETL rebuild of its published table (if > 12 h old; no email,
+                     no Excel load), hub table age check [essential],
                      refresh_cpi_from_sources [essential], refresh_expectations_from_hub
                 GDP: refresh_gdp_from_sources [essential]
                 both: fetch_er_yoy, fetch_global_exog, fetch_country_exog
@@ -99,18 +100,22 @@ class Round:
         mark = {"ok": "OK  ", "skipped": "SKIP", "warning": "WARN", "failed": "FAIL"}[status]
         print(f"\n[{mark}] {name}" + (f" — {detail}" if detail else ""))
 
-    def run_script(self, name, script, flags=(), essential=False):
+    def run_script(self, name, script, flags=(), essential=False, cmd=None, cwd=ROOT):
+        """Run one of our scripts (or `cmd`, in `cwd`, for another repo's entry point)."""
         print(f"\n{'=' * 72}\n>>> {name}\n{'=' * 72}")
         t0 = time.time()
-        cmd = [sys.executable, str(ROOT / script), *flags]
+        cmd = cmd or [sys.executable, str(ROOT / script), *flags]
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
-        proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, encoding="utf-8", errors="replace", env=env)
         for line in proc.stdout:
             print(line, end="")
         rc = proc.wait()
         if rc == 0:
             self._record(name, "ok", t0, essential)
+            return True
+        if rc == 2:     # the script finished but flagged something to review
+            self._record(name, "warning", t0, essential, "finished with warnings (exit code 2)")
             return True
         self._record(name, "failed" if essential else "warning", t0, essential,
                      f"exit code {rc}")
@@ -141,21 +146,38 @@ class Round:
         return True
 
     def hub_age_ok(self, t0, step):
-        """Stop the round if the DDE-Data-Hub CPI cache is still too old to forecast on."""
-        from scripts.refresh_cpi_from_sources import HUB_STATE
-        if not HUB_STATE.exists():
+        """Stop the round if the DDE-Data-Hub CPI table (the forecast's CPI source) is too old."""
+        from scripts.refresh_cpi_from_sources import HUB_MASTER, HUB_REBUILD, hub_age_days
+        if not HUB_MASTER.exists():
             self._record(step, "failed", t0, True,
-                         f"DDE-Data-Hub cache not found at {HUB_STATE} (set DDE_HUB_ROOT)")
+                         f"DDE-Data-Hub table not found at {HUB_MASTER} (set DDE_HUB_ROOT)")
             return False
-        state = json.loads(HUB_STATE.read_text(encoding="utf-8"))
-        import pandas as pd
-        age = (datetime.datetime.now() - pd.to_datetime(state.get("fetched_at"))).days
+        age = hub_age_days()
         if age > self.args.max_hub_age_days and not self.args.allow_stale_hub:
             self._record(step, "failed", t0, True,
-                         f"hub cache is {age} days old (> {self.args.max_hub_age_days}) and was not "
-                         "refreshed. Check the hub refresh step above, or pass --allow-stale-hub")
+                         f"hub CPI table is {age:.0f} days old (> {self.args.max_hub_age_days}). Rebuild it "
+                         f"in DDE-Data-Hub ({HUB_REBUILD}), or pass --allow-stale-hub")
             return False
         return True
+
+    def rebuild_hub_table(self, dry):
+        """Rebuild DDE-Data-Hub's published table, the forecast's CPI source (central bank
+        first, Alphacast for the rest), with the hub's own ETL: no email, no Excel load.
+        Skipped when the table is younger than --hub-etl-max-age-hours (unless --force-hub).
+        Not essential: if it fails, hub_age_ok decides whether the old table is usable."""
+        from scripts.refresh_cpi_from_sources import HUB_MASTER, HUB_ROOT, hub_age_days
+        name = "rebuild DDE-Data-Hub CPI table (hub ETL; no email, no Excel load)"
+        t0 = time.time()
+        age_h = hub_age_days() * 24 if HUB_MASTER.exists() else float("inf")
+        if age_h < self.args.hub_etl_max_age_hours and not self.args.force_hub:
+            self._record(name, "skipped", t0, False, f"table is {age_h:.0f} h old")
+            return
+        if dry:
+            self._record(name, "skipped", t0, False,
+                         f"dry run; would rebuild (table is {age_h:.0f} h old)")
+            return
+        self.run_script(name, None, cwd=HUB_ROOT,
+                        cmd=[sys.executable, "-m", "src.etl.run_etl", "--no-email", "--no-load"])
 
     def data(self):
         dry = ["--dry-run"] if self.args.dry_run else []
@@ -167,9 +189,10 @@ class Round:
                 hub_flags = dry + (["--force"] if self.args.force_hub else [])
                 self.run_script("refresh DDE-Data-Hub caches (only if stale; never emails)",
                                 "scripts/refresh_hub.py", hub_flags)
+                self.rebuild_hub_table(bool(dry))
             if not self.args.dry_run and not self.hub_age_ok(time.time(), "hub cache age"):
                 return False
-            if not self.run_script("refresh CPI (CEPALSTAT history + DDE-Data-Hub recent)",
+            if not self.run_script("refresh CPI (DDE-Data-Hub recent, official first + CEPALSTAT history)",
                                    "scripts/refresh_cpi_from_sources.py", cfg + dry, essential=True):
                 return False
             self.run_script("refresh inflation expectations from DDE-Data-Hub",
@@ -202,6 +225,9 @@ class Round:
             problems.append(f"countries failed (missing from medians): {', '.join(res['failed'])}")
         if res.get("no_data"):
             print(f"  [info] skipped, no data in the target workbook: {', '.join(res['no_data'])}")
+        if res.get("stale"):
+            print("  [info] skipped, data too old to forecast: "
+                  + ", ".join(f"{c} (ends {d:%Y-%m})" for c, d in res["stale"].items()))
         if not res["report_ok"]:
             problems.append("report.html failed")
         if not res["excel_ok"]:
@@ -260,14 +286,18 @@ def main():
                         "existing columns only, so the candidate covariate set never changes "
                         "silently between rounds")
     p.add_argument("--no-hub-refresh", action="store_true",
-                   help="CPI: don't refresh the DDE-Data-Hub caches; use them as they are")
+                   help="CPI: don't refresh the DDE-Data-Hub caches or rebuild its table; use them "
+                        "as they are")
     p.add_argument("--force-hub", action="store_true",
-                   help="CPI: refresh the hub caches even if the staleness rules say they are "
+                   help="CPI: refresh the hub caches and rebuild its table even if they are "
                         "current (spends Alphacast downloads)")
+    p.add_argument("--hub-etl-max-age-hours", type=float, default=12,
+                   help="CPI: rebuild the hub table (its ETL) only if it is older than this "
+                        "(default 12)")
     p.add_argument("--max-hub-age-days", type=int, default=35,
-                   help="CPI: stop if the DDE-Data-Hub cache is older than this (default 35)")
+                   help="CPI: stop if the DDE-Data-Hub CPI table is older than this (default 35)")
     p.add_argument("--allow-stale-hub", action="store_true",
-                   help="CPI: continue even if the hub cache is older than --max-hub-age-days")
+                   help="CPI: continue even if the hub table is older than --max-hub-age-days")
     args = p.parse_args()
     os.chdir(ROOT)
 

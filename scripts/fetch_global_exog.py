@@ -25,7 +25,7 @@ from pandas_datareader import data as pdr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.data import load_config  # noqa: E402
-from scripts._exog_io import merge_into_workbook  # noqa: E402
+from scripts._exog_io import merge_into_workbook, failures_to_flag  # noqa: E402
 
 
 CONFIG_PATH = Path("configs/gdp.yaml")
@@ -114,6 +114,7 @@ def fetch_gscpi(url: str) -> pd.Series:
 
 def main(dry_run: bool = False, existing_only: bool = False):
     buckets = {"M": {"raw": {}, "trans": {}}, "Q": {"raw": {}, "trans": {}}}
+    failed = []
 
     for sid, cfg in VARIABLES.items():
         print(f"fetching {sid:<14} -> {cfg['label']:<14} [{cfg['freq']}/{cfg['transform']}]")
@@ -123,6 +124,7 @@ def main(dry_run: bool = False, existing_only: bool = False):
             buckets[freq]["trans"][cfg["label"]] = trans
         except Exception as e:
             print(f"  failed: {e}")
+            failed.append(cfg["label"])
 
     # GSCPI — NY Fed, monthly, no transform (it's already an index)
     for label, ext in EXTERNAL.items():
@@ -134,6 +136,7 @@ def main(dry_run: bool = False, existing_only: bool = False):
             buckets["M"]["trans"][label] = trans
         except Exception as e:
             print(f"  failed: {e}")
+            failed.append(label)
 
     sheets = {}
     for freq in ("M", "Q"):
@@ -146,12 +149,18 @@ def main(dry_run: bool = False, existing_only: bool = False):
         sheets[f"global_{freq}"] = trans_df
         sheets[f"global_{freq}_raw"] = raw_df
 
-    if not sheets:
+    flag = failures_to_flag(OUTPUT_PATH, failed, existing_only)
+    if sheets:
+        print(f"\nMerging into {OUTPUT_PATH}:")
+        merge_into_workbook(OUTPUT_PATH, sheets, date_col=config["exog"]["date_col"],
+                            dry_run=dry_run, existing_only=existing_only)
+    else:
         print("\nNothing fetched — workbook left untouched.")
-        return
-    print(f"\nMerging into {OUTPUT_PATH}:")
-    merge_into_workbook(OUTPUT_PATH, sheets, date_col=config["exog"]["date_col"],
-                        dry_run=dry_run, existing_only=existing_only)
+    if flag:
+        # Exit code 2 = warning: run_round shows WARN instead of OK. These
+        # covariates keep their old values and are projected from their last month.
+        print(f"\n[warn] not refreshed (pipeline covariates): {', '.join(flag)}")
+        sys.exit(2)
 
 
 if __name__ == "__main__":

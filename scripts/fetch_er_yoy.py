@@ -1,7 +1,8 @@
 """
 Fetch bilateral exchange rate (national currency / USD) from Yahoo Finance for
-all 26 LAC countries, compute 12-month YoY pct change (er_yoy), and merge into
-data/lac_exog.xlsx — consistent with the existing CHL_M:er_yoy column.
+the LAC countries with their own currency, compute the 12-month % change
+(er_yoy, sheet {ISO}_M) and keep the level (er, sheet {ISO}_M_raw), and merge
+into data/lac_exog.xlsx.
 
 Pegged / dollarized currencies will have near-zero variance and will be dropped
 by VIF pruning or significance screening in the pipeline automatically.
@@ -48,7 +49,7 @@ FX_TICKERS = {
     "GRD": "XCD=X",
     "GUY": "GYD=X",
     "TTO": "TTD=X",
-    # CHL has curated er_yoy already — skip
+    "CHL": "CLP=X",   # until 2026-10-27 a hand-curated er_yoy (ending 2026-05) was kept
     # ECU, SLV, PAN are dollarized — skip
 }
 
@@ -94,13 +95,6 @@ def main(dry_run: bool = False, existing_only: bool = False):
     for iso3, ticker in FX_TICKERS.items():
         sheet_name = f"{iso3}_M"
 
-        # Skip CHL — curated series already present
-        if iso3 == "CHL":
-            existing_cols = list(existing.get(sheet_name, pd.DataFrame()).columns)
-            if "er_yoy" in existing_cols:
-                print(f"CHL: er_yoy already present — keeping curated series")
-                continue
-
         print(f"{iso3} ({ticker}): fetching ...", end=" ", flush=True)
         level = fetch_fx_monthly(ticker)
         if level is None or level.empty:
@@ -110,6 +104,10 @@ def main(dry_run: bool = False, existing_only: bool = False):
         if level.std() < 1e-4:
             print("constant (pegged) — skipped")
             continue
+
+        # The level goes to {ISO}_M_raw as `er`: the pipeline turns it into the GDP
+        # target's form (quarterly change); er_yoy already matches CPI.
+        sheets[f"{iso3}_M_raw"] = level.resample("MS").first().ffill().rename("er").to_frame()
 
         er = er_yoy_from_level(level)
         er.name = "er_yoy"

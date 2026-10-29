@@ -36,8 +36,15 @@ def main():
                           else "configs/cpi.yaml")
     d["config"] = {**d["config"], "report": current.get("report", {})}
     names = output_names(d["config"], run)
+    # Runs saved before weo_eop existed: fetch the December-on-December WEO now.
+    weo_eop = d.get("weo_eop")
+    eop_ind = current["target"].get("weo_eop_indicator")
+    if weo_eop is None and eop_ind:
+        from src.data import fetch_weo_forecasts
+        weo_eop = fetch_weo_forecasts(d["config"]["countries"], indicator=eop_ind)
     build_html_report(d["results"], d["config"], names["report"],
-                      region_results=d["region_results"], weo=d["weo"])
+                      region_results=d["region_results"], weo=d["weo"], stale=d.get("stale"),
+                      weo_eop=weo_eop)
     build_forecast_tables(d["results"], d["config"], names["tables"],
                           region_results=d["region_results"], weo=d["weo"])
     print(f"Rebuilt {names['report']} and {names['tables']}")

@@ -9,7 +9,7 @@ from darts.models import (
     LinearRegressionModel, RandomForestModel, Theta
 )
 from darts.models.forecasting.forecasting_model import LocalForecastingModel
-from darts.utils.utils import SeasonalityMode
+from darts.utils.utils import ModelMode, SeasonalityMode
 
 
 class AtkesonOhanian(LocalForecastingModel):
@@ -79,7 +79,10 @@ def build_models(model_names, config):
     """Model suite. NaiveSeasonal and ao_benchmark are benchmark-only (excluded
     from the ensemble blend and from best_model selection — see ensemble.py)."""
     lags = config["parameters"]["lags"]
-    fc_lags = list(range(lags))
+    # Covariate lags -(lags-1)..0: this month and the previous lags-1. In darts,
+    # non-negative future-covariate lags are FUTURE months; the old range(lags)
+    # (0..11) regressed this month's CPI on the next 11 months' covariates.
+    fc_lags = list(range(-(lags - 1), 1))
     seed = config["parameters"]["seed"]
 
     seasonal_k = 4 if config["target"]["frequency"] == "Q" else 12
@@ -91,9 +94,15 @@ def build_models(model_names, config):
         # last year's level — it jumped e.g. JAM 7.9% -> 2.1% at the origin. On YoY
         # data this is also what the Atkeson-Ohanian benchmark amounts to.
         "naive_seasonal": NaiveSeasonal(K=1),
-        "ets":            ExponentialSmoothing(),
+        # No seasonal component in ETS or theta: the targets have none (see above).
+        # Left to their defaults, ETS fitted a 12-month season plus an UNDAMPED trend
+        # (straight-line extrapolation over the horizon), and theta searched for a
+        # "season" up to half the sample and replayed 30-87-month inflation cycles
+        # forward as if they were calendar patterns (BRA: 75 months, 4.2% -> 7.9%).
+        "ets":            ExponentialSmoothing(trend=ModelMode.ADDITIVE, damped=True,
+                                               seasonal=SeasonalityMode.NONE),
         "auto_arima":     AutoARIMA(max_p=3, max_q=3, max_order=5),
-        "theta":          Theta(season_mode=SeasonalityMode.ADDITIVE),
+        "theta":          Theta(season_mode=SeasonalityMode.NONE),
         "ao_benchmark":   AtkesonOhanian(k=seasonal_k),
         "linreg":         LinearRegressionModel(
                               lags=lags,

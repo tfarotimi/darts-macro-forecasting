@@ -42,15 +42,21 @@ Open a terminal **at the repo root** in the **base miniconda** env (not `cepal`)
 
 4. **Check the report** with the checklist below before sharing it.
 
-**You don't need to run anything in DDE-Data-Hub first.** For CPI, the round's first data step
-(`refresh_hub.py`) refreshes the hub's CPI and expectations caches itself:
+**You don't need to run anything in DDE-Data-Hub first.** The forecast's recent CPI comes from the
+hub's published table (central bank first, Alphacast for the rest). For CPI, the round:
+- refreshes the hub's raw CPI and expectations caches (`refresh_hub.py`);
+- then rebuilds the hub's table with the hub's ETL (`python -m src.etl.run_etl --no-email
+  --no-load`) when it is more than 12 hours old. It writes the hub's `data/curated/` files, but
+  sends no email and doesn't touch the SharePoint workbook.
+
+The cache refresh:
 - **It only spends Alphacast downloads when the data is stale.** The dry run prints the plan and
   `Alphacast downloads planned: N`.
 - **It never runs `report.py` and never sends email.**
 
 The free central-bank sources (Brazil's BCB Focus and Chile's BCCh) are refreshed every round. To
 skip the hub step, pass `--no-hub-refresh`; to override the staleness rules, pass `--force-hub`.
-If the hub cache is still older than 35 days after that step, the round stops; pass
+If the hub CPI table is older than 35 days, the round stops; rebuild it, or pass
 `--allow-stale-hub` to forecast anyway.
 
 **Adopting new covariates.** This is a one-off decision, not part of the routine round:
@@ -84,6 +90,13 @@ Later rounds refresh the new columns automatically.
 - [ ] The regional line joins the forecast without a visible step. A step usually means a member
       country failed.
 
+**Annex F (CPI scenarios), in the report:**
+- [ ] Oil +20% and the depreciation raise regional inflation, and oil −20% lowers it. A region
+      with the wrong sign, or one country with a large wrong-signed change in the by-country
+      table, points to a spurious covariate coefficient in that country's models.
+- [ ] A region showing ~0 usually has a no-change or covariate-free median country. That is
+      expected, not a bug ([CONFIG.md](CONFIG.md#scenarios)).
+
 **Country details (and annex E for the model detail):**
 - [ ] Each country's last actual is the period you expect. For GDP, compare against the refresh
       table.
@@ -92,6 +105,8 @@ Later rounds refresh the new columns automatically.
 - [ ] No flat-lining forecasts (degenerate trees) or implausible deflation. The gate should
       already exclude both.
 - [ ] VEN is naive by design (`force_naive`).
+- [ ] GDP: the report header's "Not forecast, data too old" line names only the countries you
+      expect (today VCT).
 
 **Against WEO:**
 - [ ] In `weo_comparison.html`, investigate any country more than 2pp from WEO. The usual causes
@@ -99,9 +114,28 @@ Later rounds refresh the new columns automatically.
 
 ## Comparing with older runs
 
+- **Runs before 2026-10-27 16:00** projected oil and the other market prices by extrapolating their
+  12-month change (a past rise kept going), let `linreg`/`random_forest` use the next 11 months'
+  covariates, and let theta and ETS fit seasonal patterns that 12-month inflation doesn't have.
+  Fixed together (ARCHITECTURE.md): backtest accuracy is unchanged (median 2.00 → 2.03pp without
+  ARG, VEN, HTI, SUR), but the forecasts no longer rise through 2027 (R01 Dec 2027 4.26 → 3.94%;
+  Brazil 2027 6.2 → 3.7%).
+- **Runs before 2026-10-27** scored the backtest with the covariates' actual future values, so
+  covariate models looked better than they could be in real time, and computed DM p-values as if
+  multi-step errors were independent. From 2026-10-27: CPI median backtest error 1.92 → 2.16pp,
+  reliability ratings 9/18/6 → 2/22/9 (high/medium/low). GDP backtests also leave out 2020Q1–2021Q4
+  from the scores (shown separately), so GDP RMSEs are not comparable across that date. Forecast
+  levels moved little except where ensemble membership changed (CPI R01 2027 4.04 → 4.24%).
 - **GDP runs before 2026-10-14** computed the horizon in months and applied it to quarterly steps,
   forecasting about 3× too far. Their "IMF WEO" figures were CPI inflation, and their inputs mixed
   SA and NSA series. Don't compare them with current runs.
+- **Runs before 2026-10-26** held every covariate flat at its last value over the forecast (the
+  ARIMA projection always failed silently), and entered oil, food and DXY as one month's change
+  and UST10Y as a monthly change. From 2026-10-26 they take the target's form (DATA.md), which changes which
+  covariates survive the screens and the forecasts that use them.
+- **GDP runs before 2026-10-26** built the regional medians from each country's last-fitted model
+  instead of its published (ensemble) forecast, by up to 1.2pp. Country figures were right;
+  regional GDP figures from those runs shouldn't be used. CPI runs were not affected.
 - **CPI runs before 2026-10-14** spliced CEPAL's `md_*` into the observed regional history, used
   the Phillips-curve gap sheets as covariates for BRA/CHL/COL/MEX/PER and ARG's manual sheets for
   ARG, Regional lines can differ for either reason.
@@ -116,13 +150,20 @@ Later rounds refresh the new columns automatically.
 | Hub step plans 0 downloads but CPI still looks behind | Cache pulled recently, and Alphacast itself hasn't published newer months | Expected; it retries after 7 days. `--force-hub` to pull anyway |
 | `DDE-Data-Hub not found` / `Hub cache not found` | `DDE_HUB_ROOT` wrong | Set `DDE_HUB_ROOT` to the hub checkout |
 | `Hub expectations panel not found` | Hub expectations workflow never run | `python -m workflows.expectations` in DDE-Data-Hub |
-| GDP refresh: `UNCHANGED, all sources rejected` | Source disagrees with the file, or has a break | Expected for PAN/BHS/JAM/GUY (see [DATA.md](DATA.md#open-data-issues)) |
+| GDP refresh: `UNCHANGED, all sources rejected` | Source disagrees with the file, or has a break | Expected for SLV and JAM, and for ECU and LCA while CEPALSTAT is truncated (see [DATA.md](DATA.md#open-data-issues)) |
 | GDP refresh: a previously automated country is now rejected | The source revised or broke its series | Inspect that source; the file keeps its last values meanwhile |
+| GDP refresh `WARN`: `CEPALSTAT returned only N countries` | CEPALSTAT's API is returning a truncated response (since 2026-10-19 it stops at Costa Rica) | Non-fatal. Countries it misses fall back to IMF, or keep their values; no series is shortened. Rerun when CEPALSTAT serves the full set again |
+| GDP refresh: `ends …, before the file` | The source lags the data already in the file | Expected; the file keeps its newer data |
+| `[stale] … skipped` / `skipped, data too old to forecast` | A country's data ends more than `max_stale_periods` behind the panel (VCT) | Expected. It's named in the report header and left out of the medians |
 | A fetch step `WARN` with `request failed` | API down or rate-limited | Non-fatal; rerun later or just that script |
 | `GSCPI failed: Excel file format cannot be determined` | NY Fed file at the URL changed | Non-fatal; update `EXTERNAL` in `fetch_global_exog.py` |
 | A region's benchmark shows `direct forecast failed` | Regional series too short or a fit error | Reference only; the published bottom-up median is unaffected. See `round.log` |
 | A country comes back all-NaN, or vanishes from medians | Long trailing NaN run, or a non-numeric cell in its target column | Check the column in the target workbook |
-| Every model is "skipped" for a country | The model loop swallows exceptions (ARCHITECTURE §5) | Rerun that country in a dev config and pass `debug=True` to `fit_predict` |
+| `[backtest] <model> failed at origin <YYYY-MM>: …` | The model couldn't fit at that backtest origin | It is scored on its other windows (dropped if none). Read the message; for a traceback, rerun that country in a dev config with `debug=True` in `fit_predict` |
+| `[backtest] covariates failed at origin …` / `[regional backtest] …` | Rebuilding the covariates from data up to that origin raised an error | Covariate models fail at that origin and are scored on the rest. Read the message |
+| `[fit-failed] <model>: …` | The final full-series refit failed | The model is left out of the forecast and listed with the reason in annex E |
+| A fetch step `WARN` with `[warn] not refreshed (pipeline covariates): …` | A covariate the pipeline uses failed to download | It keeps its old values and is projected from its last month. Rerun that script once the source is back |
+| `[projection failed for <covariate> …; carrying last value]` | The covariate's ARIMA projection raised an error | That covariate is held flat for that country. Check the message; usually a library change |
 | `KeyError: '<ISO>'` in `load_country` | Country in config has no data column (e.g. HTI for GDP) | Expected for countries with no source; or add a `country_aliases` entry |
 
 ## Housekeeping

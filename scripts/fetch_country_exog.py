@@ -27,7 +27,7 @@ from pandas_datareader import data as pdr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.data import load_config  # noqa: E402
-from scripts._exog_io import merge_into_workbook  # noqa: E402
+from scripts._exog_io import merge_into_workbook, failures_to_flag  # noqa: E402
 
 CONFIG_PATH = Path("configs/gdp.yaml")
 
@@ -185,6 +185,9 @@ def fetch_imf_all(countries: list) -> dict:
     return result
 
 
+FAILED = []   # labels whose fetch raised, for the end-of-run warning
+
+
 def fetch_country(country: str, variables: dict) -> dict:
     """Returns {('M'|'Q', 'raw'|'trans'): DataFrame}."""
     buckets = {("M", "raw"): {}, ("M", "trans"): {},
@@ -198,6 +201,7 @@ def fetch_country(country: str, variables: dict) -> dict:
             buckets[(freq, "trans")][cfg["label"]] = trans
         except Exception as e:
             print(f"    failed: {e}")
+            FAILED.append(cfg["label"])
 
     out = {}
     for (freq, kind), series_dict in buckets.items():
@@ -249,12 +253,18 @@ def main(dry_run: bool = False, existing_only: bool = False):
             sheets[sheet] = df
             print(f"  fetched {sheet}: {len(df.columns)} cols, {len(df)} rows")
 
-    if not sheets:
+    flag = failures_to_flag(OUTPUT_PATH, FAILED, existing_only)
+    if sheets:
+        print(f"\nMerging into {OUTPUT_PATH}:")
+        merge_into_workbook(OUTPUT_PATH, sheets, date_col=config["exog"]["date_col"],
+                            dry_run=dry_run, existing_only=existing_only)
+    else:
         print("\nNothing fetched — workbook left untouched.")
-        return
-    print(f"\nMerging into {OUTPUT_PATH}:")
-    merge_into_workbook(OUTPUT_PATH, sheets, date_col=config["exog"]["date_col"],
-                        dry_run=dry_run, existing_only=existing_only)
+    if flag:
+        # Exit code 2 = warning: run_round shows WARN instead of OK. These
+        # covariates keep their old values and are projected from their last month.
+        print(f"\n[warn] not refreshed (pipeline covariates): {', '.join(flag)}")
+        sys.exit(2)
 
 
 if __name__ == "__main__":

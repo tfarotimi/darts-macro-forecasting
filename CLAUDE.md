@@ -11,7 +11,7 @@ and emits an HTML report + Excel dump with regional medians.
 
 **Read [ARCHITECTURE.md](ARCHITECTURE.md) before making non-trivial changes.** It documents the
 module map, the ~10 methodology decisions that actually affect the numbers (dynamic horizon, gap
-handling, force_naive, covariate ARIMA order, VIF pruning, the eligibility gate, the `md_` splice,
+handling, force_naive, covariate ARIMA order, VIF pruning, the eligibility gate, the observed regional median,
 etc.), and known warts. That document is the source of truth for *why* the code is shaped the way
 it is — don't re-derive it from scratch or contradict it without discussing the tradeoff first.
 
@@ -20,6 +20,8 @@ every command and flag, [docs/DATA.md](docs/DATA.md) the workbook and sheet conv
 [docs/CONFIG.md](docs/CONFIG.md) every YAML key, and [docs/RUNBOOK.md](docs/RUNBOOK.md) the monthly
 round and troubleshooting. Keep them in sync when you change a CLI flag, a config key or a sheet
 convention.
+[docs/es/](docs/es/) holds Spanish translations of README, ARCHITECTURE and the four docs;
+English is the reference, so update the matching Spanish file in the same change.
 
 ## Commands
 
@@ -46,7 +48,7 @@ missing `statsforecast`, which `darts.models.AutoARIMA` requires at import/build
 
 There is no configured lint, type-check, or automated test suite (`tests/` has only a scratch
 notebook). Validate changes by running the pipeline on a small `countries` subset in a copy of the
-config, and by inspecting `outputs/*/report.html`.
+config, and by inspecting the run's `<cpi|gdp>_report_<date>.html` under `outputs/diagnostics/`.
 
 ## Architecture (see ARCHITECTURE.md for full detail)
 
@@ -56,9 +58,13 @@ pipeline.py            loop countries, call the stages, write report
    ├─ src/models.py     model registry (build_models) + fit_predict + AO benchmark
    ├─ src/evaluation.py rolling-origin backtest → leaderboard (RMSE, skill, DM)
    ├─ src/ensemble.py   final full-series refit, eligibility gate, ensemble, drivers
+   ├─ src/global_model.py  one model across all countries, blended into each ensemble (CPI)
    ├─ src/metrics.py    Theil U2, skill score, Diebold-Mariano, bootstrap CI
-   ├─ src/output.py     aggregate_regions → regional medians (+ md_ splice)
+   ├─ src/forecast.py   forecast_series, shared by countries and the regional benchmark
+   ├─ src/output.py     aggregate_regions → bottom-up regional medians
+   ├─ src/regional.py   regional benchmark (direct + naive vs bottom-up), md_ check
    └─ src/report.py     HTML report (mostly presentation, low methodology)
+passthrough.py         oil / FX pass-through study (CPI): src/passthrough.py + passthrough_report.py
 ```
 
 `configs/cpi.yaml` / `configs/gdp.yaml` are the single source of truth for countries, regions,

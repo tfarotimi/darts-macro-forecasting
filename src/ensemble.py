@@ -4,11 +4,52 @@ import numpy as np
 from statsmodels.tsa.arima.model import ARIMA as SMARIMA
 from statsmodels.stats.diagnostic import het_arch
 
-from src.data import build_future_covariates, reconstruct_levels
+from src.data import build_future_covariates, reconstruct_levels, scenario_shocks
 from src.models import build_models, fit_predict
 
 
 TREE_MODELS = ("random_forest",)   # models the leaf-exhaustion check applies to
+BENCHMARKS = ("naive_seasonal", "ao_benchmark")   # scored, never ensemble members
+
+
+def entry_rule(config):
+    """(min_skill, max_gap_to_best) from config `ensemble`; defaults reproduce the
+    old rule (any model with a lower RMSE than naive, however marginally)."""
+    e = config.get("ensemble") or {}
+    return float(e.get("min_skill", 0.0)), float(e.get("max_gap_to_best", np.inf))
+
+
+def rule_members(rmse, config):
+    """Models that may join the ensemble on backtest RMSE alone, best first, and
+    {model: reason} for the candidates the rule turns away.
+
+    A model joins when it is at least `min_skill` more accurate than the naive
+    benchmark (RMSE <= (1 - min_skill) x naive) AND within `max_gap_to_best` of
+    the best model (RMSE <= (1 + max_gap) x best). Equal weights otherwise: with
+    5 backtest windows, estimated weights are too noisy to beat a simple average,
+    but a near-naive member must not dilute a clearly better one (CPI CHL
+    2026-10-26: AutoARIMA alone 2.28pp, averaged with a near-naive target_ar 3.09pp).
+    Shared by the backtest ensemble row (evaluation.py) and production (ensemble)."""
+    naive = rmse.get("naive_seasonal", np.nan)
+    cand = {n: v for n, v in rmse.items()
+            if n not in BENCHMARKS and n != "ensemble" and v is not None and np.isfinite(v)}
+    if not cand or naive is None or not np.isfinite(naive):
+        return [], {}
+    min_skill, max_gap = entry_rule(config)
+    best = min(cand.values())
+    keep, why = [], {}
+    for n in sorted(cand, key=cand.get):
+        skill = 1 - cand[n] / naive
+        if not cand[n] < naive * (1 - min_skill):
+            if skill > 0:      # beat naive but not by enough; losers need no note
+                why[n] = (f"only {skill:.0%} more accurate than no-change in the backtest "
+                          f"(needs {min_skill:.0%})")
+        elif cand[n] > best * (1 + max_gap):
+            why[n] = (f"backtest error {cand[n] / best - 1:.0%} above the best model's "
+                      f"(limit {max_gap:.0%})")
+        else:
+            keep.append(n)
+    return keep, why
 
 
 def _is_degenerate(fc_series, lags, tol=1e-4):
@@ -140,7 +181,7 @@ def extract_rf_importances(rf_model, future_cov_cols, lags=12, fc_lags=12):
     return {k: v for k, v in grouped.items() if v > 0}
 
 
-def select_exog(train_series, future_cov, alpha=0.10):
+def select_exog(train_series, future_cov, alpha=0.10, verbose=True):
     """
     Drop exogenous variables whose ARIMA p-value > alpha.
 
@@ -185,12 +226,29 @@ def select_exog(train_series, future_cov, alpha=0.10):
     dropped = [c for c in all_cols if c in pvals.index and pvals[c] > alpha]
     kept   = [c for c in all_cols if c not in dropped]
 
-    for c in dropped:
-        print(f"  [pval] dropping {c} (p={pvals[c]:.3f})")
-    if dropped:
-        print(f"  [pval] remainder: {kept or '(none)'}")
+    if verbose:
+        for c in dropped:
+            print(f"  [pval] dropping {c} (p={pvals[c]:.3f})")
+        if dropped:
+            print(f"  [pval] remainder: {kept or '(none)'}")
 
     return kept if kept else all_cols  # never drop everything
+
+
+def origin_covariates(name, train, config):
+    """(cov_ml, cov_arima) as they would have been built at the end of `train`:
+    VIF pruning, the AutoARIMA significance screen, z-scoring and the ARIMA(1,d,0)
+    projection all use data up to the origin only. The backtest scores what a
+    forecaster could have produced then; until 2026-10-27 it fed the models the
+    covariates' ACTUAL future values (oil, FX ... over the test window), which
+    flattered every covariate model against the naive benchmark."""
+    cov_ml = build_future_covariates(name, train, config, verbose=False)
+    arima_cols = select_exog(train, cov_ml, verbose=False)
+    if list(arima_cols) != list(cov_ml.components):
+        cov_arima = build_future_covariates(name, train, config, kept_cols=arima_cols, verbose=False)
+    else:
+        cov_arima = cov_ml
+    return cov_ml, cov_arima
 
 
 def sarimax_diagnostics(model, series, future_cov=None, verbose=True):
@@ -283,7 +341,6 @@ def ensemble(country, series_raw, series, leaderboard, config,
 
     target_lbl = config["target"]["label"]
     horizon = config["parameters"]["horizon"]
-    test = config["parameters"]["test"]
     # Exclude meta-rows: "ensemble" is derived from the others, not a fittable model
     valid = [n for n in leaderboard.dropna(subset=["rmse_yoy_pp"]).index.tolist()
              if n != "ensemble"]
@@ -294,6 +351,7 @@ def ensemble(country, series_raw, series, leaderboard, config,
     yoy_df = {}
     sarimax_diag = None
     rf_importances = {}
+    fitted = {}    # name -> model fitted on the full series (scenario re-predictions)
     excluded = {}  # model -> reason, surfaced in the report so a good test-set
                     # RMSE that never makes it into "best"/"ensemble" is explained
 
@@ -317,17 +375,23 @@ def ensemble(country, series_raw, series, leaderboard, config,
     # of every regional median entirely.
     log_gdp = None
     annual_df = None
-    # For CPI, the displayed/aggregated history is the ORIGINAL gappy actuals
-    # (NaN-excluded in the regional median, matching md_*), not the
-    # gap-interpolated series the models were fit on.
-    history = (observed if observed is not None else series).copy()
+    # History = observed actuals in the units the report and the regional median
+    # use. CPI: the ORIGINAL gappy series (NaN-excluded in the regional median),
+    # not the gap-interpolated one the models were fit on. GDP: observed YoY. Until
+    # 2026-10-27 the GDP model loop overwrote this with the last model's actuals +
+    # forecast path, which then leaked into the regional median.
+    if target_lbl == "gdp_yoy":
+        history = (series_raw.pct_change(4) * 100).dropna()
+    else:
+        history = (observed if observed is not None else series).copy()
 
     for name in valid:
         m = val_models[name]
         model, fc = fit_predict(m, series, horizon, cov_for(name))
 
         if isinstance(fc, Exception):
-            excluded[name] = "fit failed on full series"
+            print(f"  [fit-failed] {name}: {type(fc).__name__}: {fc}")
+            excluded[name] = f"fit failed on full series ({type(fc).__name__})"
             continue
 
         # Only tree models can collapse onto a repeating leaf value. A flat path is
@@ -355,6 +419,7 @@ def ensemble(country, series_raw, series, leaderboard, config,
                 print(f"  [rf importance failed: {e}]")
 
         fcs[name] = fc.to_series()
+        fitted[name] = model
 
         if target_lbl == 'gdp_yoy':
 
@@ -366,7 +431,6 @@ def ensemble(country, series_raw, series, leaderboard, config,
 
             full = reconstruct_levels(anchor_full, fc, log_gdp)
             yoy = full.pct_change(4) * 100
-            history = yoy.copy()
             ann = yoy.groupby(yoy.index.year).mean()
             annual[name] = {
                 2025: ann.get(2025, np.nan),
@@ -391,7 +455,10 @@ def ensemble(country, series_raw, series, leaderboard, config,
     # trending to -22%); gating both selections the same way means "best" and
     # "ensemble" never disagree, and a short-horizon RMSE win can't surface a
     # forecast nothing else would touch.
-    naive_rmse = leaderboard["rmse_yoy_pp"].get("naive_seasonal", np.inf)
+    # Ensemble entry rule on backtest RMSE (rule_members): min skill vs naive and
+    # max gap to the best model. Then the forecast-based sanity checks below.
+    rule_ok, rule_why = rule_members(leaderboard["rmse_yoy_pp"].to_dict(), config)
+    excluded.update({n: w for n, w in rule_why.items() if n in fcs})
 
     # Origin-jump check: a model whose FIRST forecast step lands far from the latest
     # actual has mis-estimated the level (e.g. theta for ARG fitted through the
@@ -407,16 +474,12 @@ def ensemble(country, series_raw, series, leaderboard, config,
     typ_chg = float(obs_disp.diff().dropna().iloc[-60:].abs().median()) if len(obs_disp) > 2 else 0.0
     jump_tol = max(2.0, 5 * typ_chg)
 
-    ensemble_members = []
-    for n in leaderboard.index:
-        if n not in fcs or n in ("naive_seasonal", "ao_benchmark", "ensemble"):
-            continue
-        if leaderboard["rmse_yoy_pp"].get(n, np.inf) >= naive_rmse:
-            continue
+    def sane(n):
+        """Forecast-based checks every published model must pass."""
         if target_lbl == "cpi_yoy" and _is_sustained_deflation(fcs[n]):
             print(f"  [deflation-excl] {n} excluded — forecast implies sustained deflation")
             excluded[n] = "forecast implies sustained deflation (>2% for 3+ months)"
-            continue
+            return False
         first = disp.get(n)
         if first is not None and len(first) and not np.isnan(last_obs):
             jump = float(first.iloc[0]) - last_obs
@@ -424,13 +487,32 @@ def ensemble(country, series_raw, series, leaderboard, config,
                 print(f"  [origin-jump-excl] {n} excluded — first forecast {jump:+.1f}pp from latest actual")
                 excluded[n] = (f"forecast starts {jump:+.1f}pp from the latest actual "
                                f"(limit ±{jump_tol:.1f}pp)")
-                continue
-        ensemble_members.append(n)
+                return False
+        return True
 
-    # leaderboard.index is already sorted ascending by RMSE, so the first
-    # eligible entry is the best individual model that passed every gate.
-    # If nothing beats naive, be honest about it rather than silently
-    # surfacing the least-bad failure as "best".
+    ensemble_members = [n for n in rule_ok if n in fcs and sane(n)]
+
+    # Near-tie fallback (config ensemble.near_tie): when no model beats no-change, the
+    # closest model within that margin of it is published instead of a flat line. The
+    # backtest can't tell them apart (in 2026-10 five of the six no-change countries had
+    # a model at 1.00-1.01x its error), and a flat line is not a usable forecast. It is
+    # always rated low reliability (report._country_trust, results["near_tie"]).
+    near_tie = False
+    tol = float((config.get("ensemble") or {}).get("near_tie", 0.0))
+    naive_rmse = leaderboard["rmse_yoy_pp"].get("naive_seasonal", np.nan)
+    if not ensemble_members and tol > 0 and np.isfinite(naive_rmse):
+        rmse = leaderboard["rmse_yoy_pp"].dropna()
+        close = [n for n in rmse.sort_values().index
+                 if n in fcs and n not in BENCHMARKS and n != "ensemble" and rmse[n] <= naive_rmse * (1 + tol)]
+        pick = next((n for n in close if sane(n)), None)
+        if pick:
+            ensemble_members, near_tie = [pick], True
+            print(f"  [near-tie] no model beats no-change; publishing {pick} "
+                  f"({rmse[pick] / naive_rmse:.2f}x its backtest error)")
+
+    # Members are sorted ascending by RMSE, so the first is the best individual model
+    # that passed every gate. If nothing beats naive (and no near tie), be honest about
+    # it rather than silently surfacing the least-bad failure as "best".
     best_model = ensemble_members[0] if ensemble_members else "naive_seasonal"
     if ensemble_members:
         fcs["ensemble"] = (pd.concat([fcs[n] for n in ensemble_members], axis=1)
@@ -449,6 +531,35 @@ def ensemble(country, series_raw, series, leaderboard, config,
                 2027: ann.get(2027, np.nan),
             }
             annual_df = pd.DataFrame(annual).T
+
+    # Scenarios (CPI): the headline path again with shocked covariates. The members
+    # are already fitted on the full series and the shock only moves the covariates
+    # over the horizon, so each member just predicts again; members without
+    # covariates, and countries whose headline is no-change, keep the baseline path.
+    scenarios, shocks_used = {}, {}
+    if target_lbl == "cpi_yoy" and ensemble_members:
+        for key, spec in (config.get("scenarios") or {}).items():
+            shocks = scenario_shocks(country, series, config, spec)
+            hit_ml = {c: v for c, v in shocks.items() if c in list(ml_cols)}
+            hit_arima = {c: v for c, v in shocks.items() if c in list(arima_cols)}
+            shocks_used[key] = {**hit_ml, **hit_arima}
+            cov_s = {"ml": build_future_covariates(country, series, config, kept_cols=ml_cols,
+                                                   verbose=False, shocks=hit_ml) if hit_ml else None,
+                     "arima": build_future_covariates(country, series, config, kept_cols=arima_cols,
+                                                      verbose=False, shocks=hit_arima) if hit_arima else None}
+            paths = []
+            for n in ensemble_members:
+                cov = cov_s["arima" if n == "auto_arima" else "ml"]
+                if cov is None or not fitted[n].supports_future_covariates:
+                    paths.append(fcs[n])
+                    continue
+                try:
+                    paths.append(fitted[n].predict(horizon, future_covariates=cov).to_series())
+                except Exception as e:
+                    print(f"  [scenario {key}] {n} re-predict failed ({e}); baseline path kept")
+                    paths.append(fcs[n])
+            scenarios[key] = pd.concat(paths, axis=1).mean(axis=1)
+
     return {
         "country":     country,
         "yoy": yoy_df,
@@ -456,6 +567,7 @@ def ensemble(country, series_raw, series, leaderboard, config,
         "annual":annual_df,
         "best_model":  best_model,
         "ensemble_members": ensemble_members,
+        "near_tie":    near_tie,
         "excluded":    excluded,
         "log_gdp": log_gdp,
         "fcs":         fcs,
@@ -467,4 +579,6 @@ def ensemble(country, series_raw, series, leaderboard, config,
         "rf_importances": rf_importances,
         "test_residuals": test_residuals or {},
         "errors_by_h": errors_by_h or {},
+        "scenarios":   scenarios,
+        "scenario_shocks": shocks_used,
     }

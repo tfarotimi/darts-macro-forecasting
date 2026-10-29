@@ -93,7 +93,8 @@ def aggregate_regions(results, config, min_year_n=2):
             hist_s = r.get("history")
             if hist_s is not None and len(hist_s):
                 cutoff = fc_s.index[0] - pd.DateOffset(months=HISTORY_MONTHS)
-                hist_recent = hist_s.loc[hist_s.index >= cutoff]
+                # Actual periods only, so history can never win over fc_s at the seam.
+                hist_recent = hist_s.loc[(hist_s.index >= cutoff) & (hist_s.index < fc_s.index[0])]
                 s = pd.concat([hist_recent, fc_s])
                 s = s[~s.index.duplicated(keep="first")].sort_index()
             else:
@@ -189,6 +190,37 @@ def aggregate_regions(results, config, min_year_n=2):
     return region_results
 
 
+def add_scenarios(region_results, results, config):
+    """Regional scenario figures (config `scenarios`, CPI): the bottom-up median
+    rebuilt with each country's scenario path in place of its headline forecast,
+    reported as the change from the published median. A country whose headline is
+    no-change, or where the shocked covariate didn't survive selection, keeps its
+    baseline path, so the delta is what the published figure would move by.
+
+    Adds rr["scenarios"][key] = {"label", "median", "delta" (monthly), "annual"
+    (DataFrame index=year, cols ['median', 'delta'])} to each region."""
+    specs = config.get("scenarios") or {}
+    if not specs or config.get("target", {}).get("label") != "cpi_yoy":
+        return region_results
+    for key, spec in specs.items():
+        swapped = {}
+        for c, r in results.items():
+            path = (r or {}).get("scenarios", {}).get(key)
+            swapped[c] = r if path is None else {**r, "fcs": {**r["fcs"], "ensemble": path}}
+        scen = aggregate_regions(swapped, config)
+        for region, rr in region_results.items():
+            sr = scen.get(region)
+            if sr is None:
+                continue
+            delta = (sr["median"] - rr["median"]).reindex(rr["median"].index)
+            annual = pd.DataFrame({"median": sr["annual"]["median"]})
+            annual["delta"] = annual["median"] - rr["annual"]["median"].reindex(annual.index)
+            rr.setdefault("scenarios", {})[key] = {
+                "label": spec.get("label", key), "median": sr["median"],
+                "delta": delta, "annual": annual}
+    return region_results
+
+
 def display_region_aggregates(region_results):
     if not region_results:
         return
@@ -236,7 +268,9 @@ def display_results(r, config):
         if fc is None:
             avail = list(r["fcs"].keys())
             print(f"  (best model '{best}' not in fcs — degenerate? available: {avail})")
-            fc = r["fcs"].get("ensemble") or (r["fcs"][avail[0]] if avail else None)
+            fc = r["fcs"].get("ensemble")
+            if fc is None and avail:
+                fc = r["fcs"][avail[0]]
         if fc is not None:
             print(fc.to_string(index=False))
 

@@ -78,9 +78,9 @@ Each round writes `<diag_dir>/<YYYY-MM-DD_HHMM>/`:
 
 | File | Contents |
 |---|---|
-| `<cpi|gdp>_report_<date>.html` | The report, in reading order: a five-bullet summary (computed from the results, no AI text; it flags any region whose median is held flat by one country), key regional figures with reliability ratings, regional charts, one panel per region on its own scale, tinted by reliability (12 months of history plus forecast, with the middle half of member countries shaded), the regional forecast table (Copy for Excel / Download CSV), countries vs IMF, collapsible country details, and a collapsed **annex** with the figures table, drivers, benchmark, method and model diagnostics |
+| `<cpi|gdp>_report_<date>.html` | The report, in reading order: a five-bullet summary (computed from the results, no AI text; it flags any region whose median is held flat by one country), key regional figures with reliability ratings, regional charts, one panel per region on its own scale, tinted by reliability (12 months of history plus forecast, with the middle half of member countries shaded and the IMF WEO December figure for each forecast year as grey circles), the regional forecast table, collapsed (Copy for Excel / Download CSV), countries vs IMF, collapsible country details, and a collapsed **annex** with the figures table, drivers, benchmark, method, model diagnostics and (CPI) oil and exchange-rate scenarios |
 | `<cpi|gdp>_forecast_tables_<date>.xlsx` | **The numbers for analysis**, in clean formatted sheets: regional annual, regional monthly (forecast only), country annual (with IMF and gaps), country monthly, notes |
-| `forecasts.xlsx` | Raw technical dump: every model's forecasts, the leaderboard, diagnostics, `regional_benchmark`, `regional_lines` |
+| `forecasts.xlsx` | Raw technical dump: every model's forecasts, the leaderboard, diagnostics, `regional_benchmark`, `regional_lines`, `scenarios` (CPI) |
 | `results.pkl` | Saved results, so the report can be rebuilt without re-forecasting (`python scripts/rebuild_report.py <run folder>`) |
 | `weo_comparison.html` | Our forecast vs IMF WEO scatter (CPI) |
 | `inputs/`, `manifest.json`, `round.log` | Exact inputs, git commit, input checksums, step statuses, full console log |
@@ -98,6 +98,7 @@ A full CPI round takes a while: 7 models × 5 windows × 33 countries, plus the 
 ```text
 run_round.py             ONE COMMAND: preflight -> refresh all data -> forecast -> WEO compare -> snapshot
 pipeline.py              forecast only: loops countries, regional medians + benchmark, writes report + Excel
+passthrough.py           oil / exchange-rate pass-through to CPI, one ARDL per country, its own report
 configs/
   cpi.yaml               CPI run: 33 countries, monthly, horizon to 2027-12
   gdp.yaml               GDP run: 29 countries, quarterly, log-diff target
@@ -107,15 +108,39 @@ src/
   models.py              model registry (build_models), fit_predict, AO benchmark
   evaluation.py          rolling-origin backtest -> leaderboard
   ensemble.py            full-series refit, eligibility gate, ensemble, drivers
+  global_model.py        one model trained across all countries, blended into each ensemble (CPI)
   metrics.py             Theil U2, skill score, Diebold-Mariano, bootstrap CI
   output.py              bottom-up regional medians
   regional.py            regional benchmark (direct + naive vs bottom-up) and md_ check
   report.py              HTML report and Excel dump
+  passthrough.py         pass-through ARDL, shock responses and checks
+  passthrough_report.py  pass-through HTML report and Excel
 scripts/                 one refresher/fetcher per data source + the standalone WEO comparison
 data/                    input workbooks (see docs/DATA.md); data/backups/ is git-ignored
 outputs/                 run outputs (diagnostics/ is git-ignored)
 docs/                    CLI, data, config and runbook references; research notes
+  es/                    Spanish translations of README, ARCHITECTURE and the four references
 ```
+
+## Reading order
+
+New to the project? Read the documents in this order:
+
+1. **This README:** what the pipeline does, setup, and the one command per round.
+2. **[docs/RUNBOOK.md](docs/RUNBOOK.md):** run a round end to end, check the report before
+   sharing it, and fix common failures.
+3. **[ARCHITECTURE.md](ARCHITECTURE.md):** why the code is shaped the way it is, and the decisions
+   that move the numbers. Read it before changing anything that affects the forecasts.
+4. **[docs/DATA.md](docs/DATA.md):** what is in each workbook, where it comes from, and the open
+   data issues.
+5. **[docs/CONFIG.md](docs/CONFIG.md):** every key in `configs/*.yaml`, for when you change
+   countries, regions, models or thresholds.
+6. **[docs/CLI.md](docs/CLI.md):** a reference to look things up in: every command, flag and file
+   it reads or writes.
+7. **[docs/research/](docs/research/)** (optional): the Phillips-curve findings and the project
+   retrospective.
+
+The same documents are in Spanish in [docs/es/](docs/es/README.md).
 
 ## Documentation
 
@@ -127,6 +152,7 @@ docs/                    CLI, data, config and runbook references; research note
 | [docs/CONFIG.md](docs/CONFIG.md) | change countries, regions, horizon, models or targets in `configs/*.yaml` |
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | do a production run end to end, check the output, and fix common failures |
 | [docs/research/](docs/research/) | read the Phillips-curve findings and the project retrospective |
+| [docs/es/](docs/es/README.md) | read all of the above in Spanish (translations; English is the reference) |
 
 ## Validation
 

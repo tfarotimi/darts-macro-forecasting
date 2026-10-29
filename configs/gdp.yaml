@@ -63,9 +63,9 @@ regions:
   CEN09: [BLZ, CRI, DOM, SLV, GTM, HTI, HND, NIC, PAN]
   # CEN10 — Central America + Mexico
   CEN10: [BLZ, CRI, DOM, SLV, GTM, HTI, HND, NIC, PAN, MEX]
-  # CAR13 / R07 — the Caribbean.  All Caribbean countries are included
-  # regardless of how stale their last observation is (BHS→2024, LCA→2024,
-  # VCT→2022); ragged end-dates are handled in aggregate_regions.
+  # CAR13 / R07 — the Caribbean.  Ragged end-dates are handled in
+  # aggregate_regions; a country more than parameters.max_stale_periods behind
+  # (VCT, data to 2022Q4) is skipped as stale and left out of the median.
   # KNA, SUR, CUB still absent from the data.  ATG, BRB, BLZ, DMA, GRD, GUY
   # are listed but have no GDP column yet, so they are skipped automatically.
   CAR13: [ATG, BHS, BRB, BLZ, DMA, GRD, GUY, TTO, JAM, LCA, VCT]
@@ -137,13 +137,22 @@ country_target:
 exog:
   exog_data_path: "data/lac_exog.xlsx"
   date_col: "date"
+  # Price-type covariates are put in the target's own form, from the levels in
+  # global_M_raw: 12-month log change for CPI (YoY inflation), quarterly log change
+  # for GDP (q/q growth). All other covariates (rates, spreads, VIX, expectations)
+  # enter as levels. Remove this key to use the pre-transformed sheets as before.
+  price_covariates: [POILBREUSDM, PFOODINDEXM, DXY, METALS, COPPER, US_CPI, PALLFNFINDEXM]
+  # Forecast: market prices and exchange rates held at their latest level (see cpi.yaml).
+  hold_level: [POILBREUSDM, PFOODINDEXM, DXY, METALS, COPPER, PALLFNFINDEXM, er_qoq]
 
 # ************* FORECAST CONFIG *******************
 parameters:
   lags: 8
-  test: 8
   horizon: 8
   seed: 0
+  # Skip (report as "stale", not failed) any country whose last observation is
+  # more than this many quarters behind the newest country's. VCT ends 2022Q4.
+  max_stale_periods: 8
 
 models:
   - naive_seasonal
@@ -154,10 +163,38 @@ models:
   - theta
   - ao_benchmark
 
+# Backtest scoring. Periods inside exclude_periods are still forecast and shown
+# ("incl. 2020-21" columns) but don't decide which models beat no-change, who
+# joins the ensemble, or the reliability ratings (countries and regions alike).
+# Principle: leave out the periods the COVID lockdown shock and its mechanical
+# rebound dominate. For GDP that is 2020Q1-2021Q4: the 2020 collapse, and 2021
+# year-on-year rates measured against the depressed 2020 quarters (CHL 2021Q3
+# about +17%). No model could have forecast it, and squared errors that large
+# would decide the rankings on their own.
+evaluation:
+  exclude_periods:
+    - ["2020-01-01", "2021-12-31"]
+
+# Ensemble entry rule: any model with a lower backtest RMSE than no-change joins,
+# equal weights. Optional keys `ensemble: {min_skill, max_gap_to_best}` tighten it;
+# tested 2026-10-27 with members picked from earlier windows only, a 10% minimum
+# skill made CPI forecasts ~11% less accurate and GDP's typical country worse, so
+# they are left off (docs/CONFIG.md#ensemble).
+# near_tie: when NO model beats no-change, publish the closest model if its backtest
+# error is within this share of no-change's (rated low reliability) instead of a flat line.
+ensemble:
+  near_tie: 0.02
+
+# Global model across countries: tested for CPI only (2026-10-29); off for GDP.
+global_model:
+  enabled: false
+
 # Report presentation. Countries left out of cross-country charts only.
 report:
-  exclude_from_charts: []
-  low_trust_countries: []
+  # JAM: old manual series kept (no source passes the checks), unadjusted, 2025Q3 spike.
+  # LCA: CEPALSTAT 2025 growth ~-3% vs IMF +1-2%; source quality unclear.
+  exclude_from_charts: [JAM, LCA]
+  low_trust_countries: [JAM, LCA]
   trust:
     high_skill: 0.20
     high_p: 0.10

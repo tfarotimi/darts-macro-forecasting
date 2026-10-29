@@ -2,8 +2,9 @@ print("importing libraries and modules...")
 from src.data import load_config, load_country, apply_transform, fetch_weo_forecasts
 from src.models import Path
 from src.forecast import forecast_series
-from src.output import display_results, aggregate_regions, display_region_aggregates
+from src.output import display_results, aggregate_regions, display_region_aggregates, add_scenarios
 from src.regional import add_regional_benchmark, display_regional_benchmark
+from src.global_model import apply_global
 from src.report import build_html_report, build_excel_dump, build_forecast_tables, output_names
 
 import argparse
@@ -71,6 +72,27 @@ def run_country(country, config):
     return forecast_series(country, series_raw, series, series_observed, config,
                            model_names, observed_yoy=observed_yoy)
 
+def _stale_countries(wb, config, no_data):
+    """{iso: last observation} for countries whose data ends more than
+    parameters.max_stale_periods target periods before the newest country's.
+    A model fitted to data that old forecasts mostly the past, so these are skipped
+    and reported as stale rather than failed. No key = no check."""
+    n = (config.get("parameters") or {}).get("max_stale_periods")
+    if not n:
+        return {}
+    alias = config.get("country_aliases") or {}
+    dates = pd.to_datetime(wb[config["paths"]["date_col"]])
+    last = {c: dates[wb[alias.get(c, c)].notna().values].max()
+            for c in config["countries"] if c not in no_data}
+    last = {c: d for c, d in last.items() if pd.notna(d)}
+    if not last:
+        return {}
+    newest = max(last.values())
+    step = 3 if config["target"]["frequency"] == "Q" else 1
+    behind = lambda d: ((newest.year - d.year) * 12 + newest.month - d.month) // step
+    return {c: d for c, d in last.items() if behind(d) > n}
+
+
 def main(config_path, output_dir=None):
     """Run every country, the regional selection, and write report + Excel.
     Returns {"output_dir", "failed" (countries that raised), "report_ok", "excel_ok"}."""
@@ -81,6 +103,10 @@ def main(config_path, output_dir=None):
     weo = fetch_weo_forecasts(config["countries"],
                               indicator=config["target"].get("weo_indicator", "PCPIPCH"))
     print(f"[WEO] {len(weo)} countries loaded")
+    # December-on-December WEO figures, comparable point for point with the monthly
+    # forecast line in the regional charts (CPI only: GDP has no WEO equivalent).
+    eop_ind = config["target"].get("weo_eop_indicator")
+    weo_eop = fetch_weo_forecasts(config["countries"], indicator=eop_ind) if eop_ind else {}
 
     # One folder per run; a second run in the same minute gets a suffix instead
     # of overwriting the first.
@@ -99,14 +125,19 @@ def main(config_path, output_dir=None):
     # rendered into the consolidated report.html below — no per-country files.
     # Countries listed in the config but with no column in the target workbook (e.g.
     # GDP for HTI/ATG/BRB: no quarterly source) are skipped as "no data", not failures.
-    _cols = set(pd.read_excel(config["paths"]["data"], sheet_name=config["paths"]["sheet"], nrows=0).columns)
+    _wb = pd.read_excel(config["paths"]["data"], sheet_name=config["paths"]["sheet"])
     _alias = config.get("country_aliases") or {}
-    no_data = [c for c in config['countries'] if _alias.get(c, c) not in _cols]
+    no_data = [c for c in config['countries'] if _alias.get(c, c) not in _wb.columns]
     if no_data:
         print(f"[no data] no column in {config['paths']['data']} for: {', '.join(no_data)} — skipped")
+    stale = _stale_countries(_wb, config, no_data)
+    if stale:
+        print("[stale] last observation more than "
+              f"{config['parameters']['max_stale_periods']} periods behind the panel — skipped: "
+              + ", ".join(f"{c} ({d:%Y-%m})" for c, d in stale.items()))
 
     for c in config['countries']:
-        if c in no_data:
+        if c in no_data or c in stale:
             continue
         print(f"\n ===== Running {c} =====")
         try:
@@ -123,8 +154,12 @@ def main(config_path, output_dir=None):
     # Published regional forecasts = bottom-up median of the country forecasts.
     # add_regional_benchmark only scores them against a direct forecast of the
     # regional median and naive (and checks vs CEPAL's md_*); it never replaces them.
+    # Global stage (CPI, config global_model): one model trained across all countries,
+    # blended into each country's ensemble forecast and backtest before the medians.
+    global_model = apply_global(results, config)
     region_results = aggregate_regions(results, config)
-    region_results = add_regional_benchmark(region_results, results, config)
+    region_results = add_regional_benchmark(region_results, results, config, global_model)
+    region_results = add_scenarios(region_results, results, config)
     display_region_aggregates(region_results)
     display_regional_benchmark(region_results)
 
@@ -134,7 +169,7 @@ def main(config_path, output_dir=None):
         import pickle
         with open(output_dir / "results.pkl", "wb") as f:
             pickle.dump({"results": results, "region_results": region_results,
-                         "config": config, "weo": weo}, f)
+                         "config": config, "weo": weo, "weo_eop": weo_eop, "stale": stale}, f)
     except Exception as e:
         print(f"  [results.pkl not saved: {e}]")
 
@@ -144,7 +179,8 @@ def main(config_path, output_dir=None):
     excel_path  = output_dir / "forecasts.xlsx"
     report_ok = excel_ok = False
     try:
-        build_html_report(results, config, report_path, region_results=region_results, weo=weo)
+        build_html_report(results, config, report_path, region_results=region_results, weo=weo,
+                          stale=stale, weo_eop=weo_eop)
         print(f"\nHTML report written to {report_path}")
         report_ok = True
     except Exception as e:
@@ -168,6 +204,7 @@ def main(config_path, output_dir=None):
     return {"output_dir": output_dir,
             "failed": [c for c, r in results.items() if r is None],
             "no_data": no_data,
+            "stale": stale,
             "report_ok": report_ok, "excel_ok": excel_ok}
 
 
